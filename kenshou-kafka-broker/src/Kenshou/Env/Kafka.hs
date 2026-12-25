@@ -33,6 +33,10 @@ module Kenshou.Env.Kafka
     partitionLeader,
     awaitLeader,
     liveBrokerIds,
+    LogRecord (..),
+    ReadIsolation (..),
+    readTopic,
+    readTopicWithin,
     KafkaEnvUnavailable (..),
     unavailableReason,
     requestLanes,
@@ -62,6 +66,7 @@ import Kenshou.Env.Kafka.Admin
 import Kenshou.Env.Kafka.ApacheKafkaProcess (kafkaHomeVariable, ownedProcesses, recordedProcesses, withApacheKafkaProcesses)
 import Kenshou.Env.Kafka.External (withExternalBrokers)
 import Kenshou.Env.Kafka.Naming (groupName, runPrefix, topicName)
+import Kenshou.Env.Kafka.Readback (LogRecord (..), ReadIsolation (..), readTopic, readTopicWithin)
 import Kenshou.Env.Kafka.RedpandaContainer (withRedpandaContainer)
 import Kenshou.Env.Kafka.Spec
 import Kenshou.Env.Kafka.Types

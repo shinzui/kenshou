@@ -3,6 +3,7 @@ module Main (main) where
 import Control.Monad (unless)
 import Data.Aeson (Value (..), eitherDecodeFileStrict', object, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
+import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
@@ -15,6 +16,7 @@ import Data.Text.IO qualified as Text.IO
 import Kenshou.Env.Kafka
 import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, leadershipFromClusterInfo)
 import Kenshou.Env.Kafka.ApacheKafkaProcess (NodeLayout (..), serverProperties)
+import Kenshou.Env.Kafka.Readback (parseLogRecords)
 import Kenshou.Env.Kafka.Spec (defaultKafkaEnvSpec, validateKafkaEnvSpec)
 import System.Directory (doesFileExist)
 import Test.Hspec
@@ -115,6 +117,28 @@ main = hspec do
       either Just (const Nothing) (nodeAt env 3) `shouldBe` Just (BrokerNodesUnavailable 4 3)
       fmap length (requireNodes env 3) `shouldBe` Right 3
       either (Just . unavailableReason) (const Nothing) (requireNodes (directEnv []) 3) `shouldBe` Just "broker-nodes-unavailable"
+
+  describe "topic readback" do
+    it "reads what rpk prints for records with and without keys, values and headers" do
+      printed <- ByteString.readFile "test/fixtures/readback.records.txt"
+      -- Printed in fetch order; returned by partition and offset.
+      parseLogRecords printed
+        `shouldBe` Right
+          [ LogRecord (PartitionId 0) 0 "k1" "v1" [("", "")],
+            LogRecord (PartitionId 0) 2 "k-tombstone" "" [],
+            LogRecord (PartitionId 1) 0 "kh" "vh" [("a", "2"), ("b", "x")],
+            LogRecord (PartitionId 1) 1 "" "v-empty-key" []
+          ]
+    it "reads an empty topic as no records" do
+      parseLogRecords "" `shouldBe` Right []
+    it "keeps every byte value of a key" do
+      fmap (fmap (.key)) (parseLogRecords "0 0 00ff0a20 61 0\n") `shouldBe` Right [ByteString.pack [0, 255, 10, 32]]
+    it "refuses a line that is not a record, naming it" do
+      -- rpk reports a partial failure on standard output with exit status 0.
+      parseLogRecords "0 0 6b 76 0\n(partial ListOffsets to broker 127.0.0.1:9 (1) failure\n" `shouldSatisfy` either (Text.isPrefixOf "line 2 is not a record") (const False)
+      parseLogRecords "0 0 6b 7 0\n" `shouldSatisfy` either (const True) (const False)
+      parseLogRecords "0 0 6b 76 2 61=32\n" `shouldSatisfy` either (const True) (const False)
+      parseLogRecords "0 -1 6b 76 0\n" `shouldSatisfy` either (const True) (const False)
 
   describe "Kafka environment access" do
     it "requests proxied lanes only from private backends" do

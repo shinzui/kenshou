@@ -32,6 +32,12 @@ together, so a client dependency here would exclude one of them.
   leader, leader epoch, replicas and offline replicas. `partitionLeader` reads
   one, and `awaitLeader` waits for a leader that satisfies a predicate. They
   read cluster metadata only, so they still answer while one broker is down.
+- **Readback.** `readTopic env topic ReadUncommitted` returns every record of
+  a topic, read with `rpk` and not with a Kafka client library: partition,
+  offset, key, value and headers in order. `ReadCommitted` leaves out aborted
+  transactions. An absent key or value reads as an empty one, because `rpk`
+  prints nothing for either; a check that must tell them apart needs the
+  client under test.
 - **Names.** `topicName env "orders"` and `groupName env "readers"` add the
   run's prefix, so repeated and concurrent runs never share a topic or group.
 
