@@ -1,0 +1,6 @@
+{
+  "backend": "apache-kafka-process",
+  "brokerCount": 3,
+  "brokerProps": {"min.insync.replicas": "2"},
+  "readyTimeoutSeconds": 120
+}

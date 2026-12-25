@@ -5,6 +5,7 @@ module Kenshou.Env.Kafka.Types
     PartitionId (..),
     BrokerLane (..),
     BrokerControl (..),
+    BrokerNode (..),
     KafkaEnv (..),
   )
 where
@@ -28,6 +29,17 @@ data BrokerControl = BrokerControl
     generation :: IO Text
   }
 
+-- | One broker the fixture started, with the controls of that broker alone.
+-- A scenario stops the leader of a partition through the node whose 'nodeId'
+-- the leader lookup returned.
+data BrokerNode = BrokerNode
+  { -- | The broker's identifier in the cluster, as partition metadata names it.
+    nodeId :: Int,
+    -- | The broker's own unproxied listener.
+    address :: BrokerAddress,
+    control :: BrokerControl
+  }
+
 data KafkaEnv = KafkaEnv
   { backend :: BrokerBackend,
     lanes :: NonEmpty BrokerLane,
@@ -38,5 +50,9 @@ data KafkaEnv = KafkaEnv
     -- | Unproxied addresses used by the fixture's own administration (topic,
     -- group and offset requests). Lane faults never apply to them, so an
     -- oracle can still sample offsets while a client lane is partitioned.
-    adminBrokers :: [BrokerAddress]
+    adminBrokers :: [BrokerAddress],
+    -- | The brokers the fixture started, in identifier order. Empty for
+    -- external brokers, which the fixture did not start. 'control' acts on
+    -- all of them at once.
+    nodes :: [BrokerNode]
   }

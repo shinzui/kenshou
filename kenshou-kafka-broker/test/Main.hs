@@ -13,6 +13,8 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Kenshou.Env.Kafka
+import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, leadershipFromClusterInfo)
+import Kenshou.Env.Kafka.ApacheKafkaProcess (NodeLayout (..), serverProperties)
 import Kenshou.Env.Kafka.Spec (defaultKafkaEnvSpec, validateKafkaEnvSpec)
 import System.Directory (doesFileExist)
 import Test.Hspec
@@ -40,6 +42,79 @@ main = hspec do
     it "uses the default specification when a run names none" do
       kafkaEnvSpecFromValue Nothing `shouldBe` Right defaultKafkaEnvSpec
       kafkaEnvSpecFromValue (Just Null) `shouldBe` Right defaultKafkaEnvSpec
+
+  describe "Apache Kafka process backend" do
+    let processes count = defaultKafkaEnvSpec {backend = ApacheKafkaProcess, lanes = 0, brokerCount = count}
+        named fields = kafkaEnvSpecFromValue (Just (object (("backend" .= ("apache-kafka-process" :: String)) : fields)))
+    it "starts one broker without lanes unless the run asks for three" do
+      fmap (\spec -> (spec.backend, spec.brokerCount, spec.lanes)) (named []) `shouldBe` Right (ApacheKafkaProcess, 1, 0)
+      cluster <- eitherDecodeFileStrict' "test/fixtures/kafka-env.cluster.json" >>= either fail pure
+      fmap (\spec -> (spec.backend, spec.brokerCount, spec.lanes, spec.brokerProps)) (kafkaEnvSpecFromValue (Just cluster))
+        `shouldBe` Right (ApacheKafkaProcess, 3, 0, Map.singleton "min.insync.replicas" "2")
+    it "accepts one or three brokers and nothing else" do
+      fmap (.brokerCount) (validateKafkaEnvSpec (processes 1)) `shouldBe` Right 1
+      fmap (.brokerCount) (validateKafkaEnvSpec (processes 3)) `shouldBe` Right 3
+      mapM_ (\count -> validateKafkaEnvSpec (processes count) `shouldSatisfy` isLeft) [0, 2, 4, 5]
+    it "keeps the broker count to itself" do
+      validateKafkaEnvSpec (defaultKafkaEnvSpec {brokerCount = 3}) `shouldSatisfy` isLeft
+      validateKafkaEnvSpec (defaultKafkaEnvSpec {backend = ExternalBrokers, brokers = [BrokerAddress "10.0.0.1:9092"], lanes = 0, brokerCount = 3}) `shouldSatisfy` isLeft
+    it "has no proxy lanes" do
+      validateKafkaEnvSpec (defaultKafkaEnvSpec {backend = ApacheKafkaProcess, lanes = 1, brokerCount = 3}) `shouldBe` Left "the Apache Kafka process backend has no proxy lanes; set lanes to 0"
+    it "takes Apache Kafka property names, and never the ones that place a broker" do
+      validateKafkaEnvSpec ((processes 3) {brokerProps = Map.singleton "min.insync.replicas" "2"}) `shouldSatisfy` isRight
+      validateKafkaEnvSpec (defaultKafkaEnvSpec {brokerProps = Map.singleton "min.insync.replicas" "2"}) `shouldSatisfy` isLeft
+      mapM_
+        (\key -> validateKafkaEnvSpec ((processes 3) {brokerProps = Map.singleton key "x"}) `shouldSatisfy` isLeft)
+        ["listeners", "advertised.listeners", "log.dirs", "node.id", "process.roles", "controller.quorum.voters", "controller.listener.names", "inter.broker.listener.name", "listener.security.protocol.map", "Min.Insync.Replicas"]
+    it "asks for a cluster from any backend the fixture starts" do
+      let asked = requestCluster 3 defaultKafkaEnvSpec
+      (asked.backend, asked.brokerCount, asked.lanes) `shouldBe` (ApacheKafkaProcess, 3, 0)
+      validateKafkaEnvSpec asked `shouldSatisfy` isRight
+      let external = defaultKafkaEnvSpec {backend = ExternalBrokers, brokers = [BrokerAddress "10.0.0.1:9092"], lanes = 0}
+      requestCluster 3 external `shouldBe` external
+    it "writes each node the whole quorum, its own listeners, and replication to every node" do
+      let layouts = [NodeLayout index (41000 + index) (42000 + index) ("/work/node-" <> show index <> "/data") | index <- [0 .. 2]]
+          second = Map.fromList (serverProperties layouts Map.empty (layouts !! 1))
+      Map.lookup "node.id" second `shouldBe` Just "1"
+      Map.lookup "process.roles" second `shouldBe` Just "broker,controller"
+      Map.lookup "controller.quorum.voters" second `shouldBe` Just "0@127.0.0.1:42000,1@127.0.0.1:42001,2@127.0.0.1:42002"
+      Map.lookup "listeners" second `shouldBe` Just "PLAINTEXT://127.0.0.1:41001,CONTROLLER://127.0.0.1:42001"
+      Map.lookup "advertised.listeners" second `shouldBe` Just "PLAINTEXT://127.0.0.1:41001"
+      Map.lookup "log.dirs" second `shouldBe` Just "/work/node-1/data"
+      fmap (`Map.lookup` second) ["default.replication.factor", "offsets.topic.replication.factor", "transaction.state.log.replication.factor", "transaction.state.log.min.isr", "min.insync.replicas"]
+        `shouldBe` fmap Just ["3", "3", "3", "2", "1"]
+      Map.lookup "auto.create.topics.enable" second `shouldBe` Just "false"
+    it "replicates nothing on a single node, and lets a run change what is not the fixture's" do
+      let layout = NodeLayout 0 41000 42000 "/work/node-0/data"
+          alone = Map.fromList (serverProperties [layout] (Map.fromList [("min.insync.replicas", "1"), ("num.partitions", "6"), ("node.id", "9")]) layout)
+      fmap (`Map.lookup` alone) ["default.replication.factor", "offsets.topic.replication.factor", "transaction.state.log.replication.factor", "transaction.state.log.min.isr"]
+        `shouldBe` fmap Just ["1", "1", "1", "1"]
+      Map.lookup "num.partitions" alone `shouldBe` Just "6"
+      Map.lookup "node.id" alone `shouldBe` Just "0"
+      Map.lookup "controller.quorum.voters" alone `shouldBe` Just "0@127.0.0.1:42000"
+
+  describe "partition leadership" do
+    it "reads each partition's leader and replicas from cluster metadata, in partition order" do
+      document <- eitherDecodeFileStrict' "test/fixtures/cluster-info.three-brokers.json" >>= either fail pure
+      leadershipFromClusterInfo (TopicName "probe") document
+        `shouldBe` [ PartitionLeadership (PartitionId 0) (Just 2) 0 [2, 0, 1] [],
+                     PartitionLeadership (PartitionId 1) (Just 0) 0 [0, 1, 2] [],
+                     PartitionLeadership (PartitionId 2) (Just 1) 0 [1, 2, 0] []
+                   ]
+      leadershipFromClusterInfo (TopicName "missing") document `shouldBe` []
+      brokerIdsFromClusterInfo document `shouldBe` [0, 1, 2]
+    it "reports a lost leader as none, and the replicas that are offline" do
+      document <- eitherDecodeFileStrict' "test/fixtures/cluster-info.leader-lost.json" >>= either fail pure
+      fmap (\item -> (item.leader, item.leaderEpoch, item.offlineReplicas)) (leadershipFromClusterInfo (TopicName "probe") document)
+        `shouldBe` [(Just 0, 1, [2]), (Nothing, 1, [2]), (Just 1, 0, [2])]
+      brokerIdsFromClusterInfo document `shouldBe` [0, 1]
+    it "finds a broker by the identifier a leader lookup returned" do
+      let env = (directEnv []) {nodes = [BrokerNode index (BrokerAddress "127.0.0.1:1") idle | index <- [0 .. 2]]}
+          idle = BrokerControl (pure ()) (pure ()) (pure ()) (pure True) (pure "1:1")
+      fmap (.nodeId) (nodeAt env 2) `shouldBe` Right 2
+      either Just (const Nothing) (nodeAt env 3) `shouldBe` Just (BrokerNodesUnavailable 4 3)
+      fmap length (requireNodes env 3) `shouldBe` Right 3
+      either (Just . unavailableReason) (const Nothing) (requireNodes (directEnv []) 3) `shouldBe` Just "broker-nodes-unavailable"
 
   describe "Kafka environment access" do
     it "requests proxied lanes only from private backends" do
@@ -137,7 +212,7 @@ reachable units = go Set.empty . Set.toList
       | otherwise = go (Set.insert unit seen) (maybe [] snd (Map.lookup unit units) <> rest)
 
 directEnv :: [BrokerAddress] -> KafkaEnv
-directEnv admin = KafkaEnv RedpandaContainer (BrokerLane [BrokerAddress "127.0.0.1:40001"] Nothing :| []) "kenshou-test" Nothing "test" "/nonexistent" admin
+directEnv admin = KafkaEnv RedpandaContainer (BrokerLane [BrokerAddress "127.0.0.1:40001"] Nothing :| []) "kenshou-test" Nothing "test" "/nonexistent" admin []
 
 isLeft :: Either a b -> Bool
 isLeft (Left _) = True

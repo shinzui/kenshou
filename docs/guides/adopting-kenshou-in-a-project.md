@@ -316,6 +316,11 @@ its work with `withKafkaEnv`. The environment gives it bootstrap addresses on
 up to four proxied *lanes*, which `Kenshou.Check.Fault.Network` can fault one
 at a time, and administration on a control listener that no fault touches.
 
+A scenario that must take one broker of several away asks for a cluster with
+`requestCluster 3`. That backend starts three Apache Kafka processes from the
+distribution the environment variable `KENSHOU_KAFKA_HOME` names, and gives the
+scenario each broker's own controls and a leader lookup.
+
 The package depends on no Kafka client, so it works beside whichever client
 you verify. Its identifier types have the representation the clients use;
 convert with `coerce`. It refuses the shared broker at loopback port 9092 and

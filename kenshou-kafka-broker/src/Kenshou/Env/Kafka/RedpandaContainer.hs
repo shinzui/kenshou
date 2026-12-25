@@ -19,9 +19,9 @@ import Data.Text.Encoding qualified as Text
 import Data.Vector qualified as Vector
 import Kenshou.Check.Fault.Network (TcpProxy, proxyPort, withTcpProxy)
 import Kenshou.Core.Context (RunContext (..))
+import Kenshou.Env.Kafka.Port (freePort)
 import Kenshou.Env.Kafka.Spec (BrokerBackend (..), KafkaEnvSpec (..))
 import Kenshou.Env.Kafka.Types
-import Network.Socket (Family (AF_INET), SockAddr (SockAddrInet), SocketType (Stream), bind, close, defaultProtocol, socket, socketPort, tupleToHostAddress)
 import System.Directory (findExecutable)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
@@ -74,7 +74,7 @@ withRedpandaContainer context spec workDir prefix action = do
                   isRunning = running,
                   generation = generation
                 }
-            env = KafkaEnv RedpandaContainer firstLane prefix (Just control) "redpanda:v26.2.1" workDir controlBrokers
+            env = KafkaEnv RedpandaContainer firstLane prefix (Just control) "redpanda:v26.2.1" workDir controlBrokers [BrokerNode 0 probe control]
         launched <- try @IOException (invoke args)
         case launched of
           Left problem -> do
@@ -179,11 +179,6 @@ lookupField :: [Text] -> Value -> Maybe Text
 lookupField [] (String value) = Just value
 lookupField (key : rest) (Object value) = KeyMap.lookup (Key.fromText key) value >>= lookupField rest
 lookupField _ _ = Nothing
-
-freePort :: IO Int
-freePort = bracket (socket AF_INET Stream defaultProtocol) close \socketValue -> do
-  bind socketValue (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
-  fromIntegral <$> socketPort socketValue
 
 withProxies :: [Int] -> ([TcpProxy] -> IO a) -> IO a
 withProxies [] action = action []

@@ -9,9 +9,12 @@ module Kenshou.Env.Kafka.Access
   ( KafkaEnvUnavailable (..),
     unavailableReason,
     requestLanes,
+    requestCluster,
     laneAt,
     laneProxy,
     requireControl,
+    nodeAt,
+    requireNodes,
     groupLag,
     topicLag,
   )
@@ -25,7 +28,7 @@ import Kenshou.Env.Kafka.Admin (GroupSnapshot (..), PartitionOffsets (..))
 import Kenshou.Env.Kafka.Identifiers (TopicName)
 import Kenshou.Env.Kafka.Spec (BrokerBackend (..), KafkaEnvSpec (..))
 import Kenshou.Env.Kafka.Spec qualified as Spec
-import Kenshou.Env.Kafka.Types (BrokerControl, BrokerLane (..), KafkaEnv (..))
+import Kenshou.Env.Kafka.Types (BrokerControl, BrokerLane (..), BrokerNode (..), KafkaEnv (..))
 
 data KafkaEnvUnavailable
   = -- | The requested lane index and the number of lanes the environment has.
@@ -33,6 +36,9 @@ data KafkaEnvUnavailable
   | -- | The lane exists but has no fault proxy (an unproxied or external lane).
     LaneProxyUnavailable Int
   | BrokerControlUnavailable
+  | -- | The number of separately controllable brokers a scenario needs, and
+    -- the number the environment has.
+    BrokerNodesUnavailable Int Int
   deriving stock (Eq, Show)
 
 -- | The failure label a scenario reports for a missing capability.
@@ -41,6 +47,7 @@ unavailableReason = \case
   LanesUnavailable _ _ -> "lanes-unavailable"
   LaneProxyUnavailable _ -> "lanes-unavailable"
   BrokerControlUnavailable -> "broker-control-unavailable"
+  BrokerNodesUnavailable _ _ -> "broker-nodes-unavailable"
 
 -- | Ask a private backend for at least @n@ proxied lanes. External brokers
 -- have no local proxy, so their specification is returned unchanged and the
@@ -49,6 +56,15 @@ requestLanes :: Int -> KafkaEnvSpec -> KafkaEnvSpec
 requestLanes wanted spec
   | spec.backend == ExternalBrokers = spec
   | otherwise = spec {Spec.lanes = max spec.lanes (min 4 wanted)}
+
+-- | Ask for a cluster of @n@ brokers that the scenario can stop one at a
+-- time: the Apache Kafka process backend, which has no proxy lanes. External
+-- brokers are returned unchanged, and the scenario learns about the shortfall
+-- from 'requireNodes'.
+requestCluster :: Int -> KafkaEnvSpec -> KafkaEnvSpec
+requestCluster wanted spec
+  | spec.backend == ExternalBrokers = spec
+  | otherwise = spec {Spec.backend = ApacheKafkaProcess, Spec.brokerCount = wanted, Spec.lanes = 0}
 
 laneAt :: KafkaEnv -> Int -> Either KafkaEnvUnavailable BrokerLane
 laneAt env index = case drop index (toList env.lanes) of
@@ -60,6 +76,19 @@ laneProxy env index = laneAt env index >>= maybe (Left (LaneProxyUnavailable ind
 
 requireControl :: KafkaEnv -> Either KafkaEnvUnavailable BrokerControl
 requireControl env = maybe (Left BrokerControlUnavailable) Right env.control
+
+-- | The broker with the given identifier, for a scenario that acts on the
+-- broker a leader lookup named.
+nodeAt :: KafkaEnv -> Int -> Either KafkaEnvUnavailable BrokerNode
+nodeAt env identifier = case filter ((== identifier) . (.nodeId)) env.nodes of
+  node : _ -> Right node
+  [] -> Left (BrokerNodesUnavailable (identifier + 1) (length env.nodes))
+
+-- | At least @n@ brokers that can each be stopped and started alone.
+requireNodes :: KafkaEnv -> Int -> Either KafkaEnvUnavailable [BrokerNode]
+requireNodes env wanted
+  | length env.nodes >= wanted = Right env.nodes
+  | otherwise = Left (BrokerNodesUnavailable wanted (length env.nodes))
 
 -- | Total lag of a group, or 'Nothing' while any described partition has no
 -- committed offset or no reported lag. An empty snapshot is 'Nothing' too:

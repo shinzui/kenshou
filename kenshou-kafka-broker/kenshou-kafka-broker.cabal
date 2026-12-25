@@ -23,6 +23,9 @@ extra-doc-files:
 tested-with: ghc >=9.12 && <9.13
 extra-source-files:
   schemas/kenshou.kafka-env.v1.schema.json
+  test/fixtures/cluster-info.leader-lost.json
+  test/fixtures/cluster-info.three-brokers.json
+  test/fixtures/kafka-env.cluster.json
   test/fixtures/kafka-env.external.json
   test/fixtures/kafka-env.private.json
 
@@ -53,9 +56,11 @@ library
     Kenshou.Env.Kafka
     Kenshou.Env.Kafka.Access
     Kenshou.Env.Kafka.Admin
+    Kenshou.Env.Kafka.ApacheKafkaProcess
     Kenshou.Env.Kafka.External
     Kenshou.Env.Kafka.Identifiers
     Kenshou.Env.Kafka.Naming
+    Kenshou.Env.Kafka.Port
     Kenshou.Env.Kafka.RedpandaContainer
     Kenshou.Env.Kafka.Spec
     Kenshou.Env.Kafka.Types

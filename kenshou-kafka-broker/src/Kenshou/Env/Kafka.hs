@@ -11,8 +11,10 @@ module Kenshou.Env.Kafka
     PartitionId (..),
     BrokerLane (..),
     BrokerControl (..),
+    BrokerNode (..),
     KafkaEnv (..),
     withKafkaEnv,
+    kafkaHomeVariable,
     remainingRunResources,
     TopicSpec (..),
     topicName,
@@ -26,12 +28,20 @@ module Kenshou.Env.Kafka
     deleteRunTopics,
     deleteRunGroups,
     adminAddresses,
+    PartitionLeadership (..),
+    describeLeadership,
+    partitionLeader,
+    awaitLeader,
+    liveBrokerIds,
     KafkaEnvUnavailable (..),
     unavailableReason,
     requestLanes,
+    requestCluster,
     laneAt,
     laneProxy,
     requireControl,
+    nodeAt,
+    requireNodes,
     groupLag,
     topicLag,
   )
@@ -49,6 +59,7 @@ import Kenshou.Core.Resource (CellBinding (..), ProvisionedResource (..), Resour
 import Kenshou.Core.Resource.Types (legacyKafkaName)
 import Kenshou.Env.Kafka.Access
 import Kenshou.Env.Kafka.Admin
+import Kenshou.Env.Kafka.ApacheKafkaProcess (kafkaHomeVariable, ownedProcesses, recordedProcesses, withApacheKafkaProcesses)
 import Kenshou.Env.Kafka.External (withExternalBrokers)
 import Kenshou.Env.Kafka.Naming (groupName, runPrefix, topicName)
 import Kenshou.Env.Kafka.RedpandaContainer (withRedpandaContainer)
@@ -58,7 +69,7 @@ import System.Directory (createDirectory, doesDirectoryExist, doesFileExist, fin
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.Posix.Process (getProcessID)
-import System.Posix.Signals (nullSignal, signalProcess)
+import System.Posix.Signals (nullSignal, sigKILL, signalProcess)
 import System.Process (readProcessWithExitCode)
 import Text.Read (readMaybe)
 
@@ -74,6 +85,7 @@ withKafkaEnv context rawSpec action = do
           object
             [ "backend" .= backendName env.backend,
               "brokerVersion" .= env.brokerVersion,
+              "brokers" .= length env.nodes,
               "lanes" .= length env.lanes,
               "brokerProps" .= spec.brokerProps
             ]
@@ -90,13 +102,15 @@ withKafkaEnv context rawSpec action = do
     (\_ -> if spec.keepData then pure () else removePathForcibly workDir)
     ( \_ -> case spec.backend of
         RedpandaContainer -> withRedpandaContainer context spec workDir prefix run
+        ApacheKafkaProcess -> withApacheKafkaProcesses context spec workDir prefix run
         ExternalBrokers -> withExternalBrokers context spec workDir prefix run
     )
 
 -- | What the broker fixture of this run still holds after 'withKafkaEnv' has
--- returned: its work directory, or a broker container it started. The list is
--- empty after a clean exit, so a scenario can assert that it left nothing
--- behind. A run that asked to keep its data keeps both on purpose.
+-- returned: its work directory, a broker container it started, or a broker
+-- process started from that directory. The list is empty after a clean exit,
+-- so a scenario can assert that it left nothing behind. A run that asked to
+-- keep its data keeps its directory and container on purpose.
 --
 -- Only this run's own names are looked up. Nothing is stopped or removed.
 remainingRunResources :: RunContext -> IO [Text]
@@ -113,10 +127,12 @@ remainingRunResources context = do
       Just _ -> do
         (code, _, _) <- readProcessWithExitCode runtime ["inspect", container] ""
         pure [Text.pack (runtime <> ":" <> container) | code == ExitSuccess]
-  pure ([Text.pack ("directory:" <> workDir) | directory] <> concat containers)
+  processes <- ownedProcesses workDir
+  pure ([Text.pack ("directory:" <> workDir) | directory] <> concat containers <> [Text.pack ("process:" <> show pid) | pid <- processes])
 
 backendName :: BrokerBackend -> Text
 backendName RedpandaContainer = "redpanda-container"
+backendName ApacheKafkaProcess = "apache-kafka-process"
 backendName ExternalBrokers = "external"
 
 sweepStale :: FilePath -> IO ()
@@ -141,6 +157,13 @@ sweepStale temporary = do
             _ <- readProcessWithExitCode runtime ["stop", name] ""
             _ <- readProcessWithExitCode runtime [if runtime == "container" then "delete" else "rm", name] ""
             pure ()
+        -- Brokers a dead run started as processes: the ones it recorded that
+        -- still run from this very directory. A recorded number alone is not
+        -- enough, because the system may have given it to another process.
+        recorded <- recordedProcesses directory
+        owned <- ownedProcesses directory
+        forM_ (filter (`elem` owned) recorded) \broker ->
+          try @IOException (signalProcess sigKILL (fromIntegral broker))
         removePathForcibly directory
 
 processAlive :: Int -> IO Bool

@@ -2,10 +2,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "kenshou.kafka-env/v1",
   "title": "Kafka broker environment",
-  "description": "The value of the named resource `kafka` in a run specification. An absent value means one private Redpanda container with one proxied lane.",
+  "description": "The value of the named resource `kafka` in a run specification. An absent value means one private Redpanda container with one proxied lane. The backend `apache-kafka-process` starts one or three Apache Kafka processes without proxied lanes.",
   "type": "object",
   "properties": {
-    "backend": {"enum": ["redpanda-container", "external"]},
+    "backend": {"enum": ["redpanda-container", "apache-kafka-process", "external"]},
+    "brokerCount": {"enum": [1, 3]},
     "brokers": {"type": "array", "items": {"type": "string"}},
     "control": {
       "type": ["object", "null"],

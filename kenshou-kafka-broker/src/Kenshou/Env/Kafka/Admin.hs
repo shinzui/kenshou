@@ -10,17 +10,26 @@ module Kenshou.Env.Kafka.Admin
     deleteRunGroups,
     runRpk,
     adminAddresses,
+    PartitionLeadership (..),
+    describeLeadership,
+    partitionLeader,
+    awaitLeader,
+    liveBrokerIds,
+    leadershipFromClusterInfo,
+    brokerIdsFromClusterInfo,
   )
 where
 
 import Control.Applicative ((<|>))
 import Control.Concurrent (threadDelay)
+import Control.Exception (IOException, try)
 import Control.Monad (forM, forM_)
 import Data.Aeson (Value (..), decodeStrict')
 import Data.Aeson.Key qualified as Key
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString.Char8 qualified as ByteString
 import Data.Int (Int64)
+import Data.List (intercalate, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
@@ -67,25 +76,32 @@ adminAddresses env
   | null env.adminBrokers = case env.lanes of lane :| _ -> lane.laneBrokers
   | otherwise = env.adminBrokers
 
+-- | Run @rpk@ against the administration addresses. All of them are given as
+-- seeds, so a request is still answered while one broker of a cluster is down.
 runRpk :: KafkaEnv -> [String] -> IO String
 runRpk env args = do
   let address = case adminAddresses env of
-        BrokerAddress value : _ -> Text.unpack value
         [] -> error "Kafka environment has no broker"
+        addresses -> intercalate "," [Text.unpack value | BrokerAddress value <- addresses]
       configPath = env.workDir </> "rpk.yaml"
   (code, output, errorOutput) <- readProcessWithExitCode "rpk" (["--config", configPath, "-X", "brokers=" <> address] <> args) ""
   case code of
     ExitSuccess -> pure output
     ExitFailure _ -> ioError (userError ("rpk " <> unwords args <> ": " <> errorOutput))
 
+-- | Create the run's topics. Each is replicated to every broker the fixture
+-- started, so a topic on a three-broker cluster has three replicas and one on
+-- a single broker has one. A scenario sets @min.insync.replicas@ and the like
+-- through 'TopicSpec.config'.
 createTopics :: KafkaEnv -> [TopicSpec] -> IO [TopicName]
 createTopics env specs = forM specs \spec -> do
   let topic@(TopicName fullName) = topicName env spec.name
+      replicas = max 1 (length env.nodes)
       topicConfig = if env.backend == RedpandaContainer then Map.insertWith (\_ configured -> configured) "write.caching" "false" spec.config else spec.config
       configArgs = concat [["-c", Text.unpack key <> "=" <> Text.unpack value] | (key, value) <- Map.toAscList topicConfig]
   if spec.partitions < 1 || spec.partitions > 64
     then ioError (userError "Kafka topic partitions must be between 1 and 64")
-    else runRpk env (["topic", "create", Text.unpack fullName, "-p", show spec.partitions, "-r", "1"] <> configArgs) >> pure topic
+    else runRpk env (["topic", "create", Text.unpack fullName, "-p", show spec.partitions, "-r", show replicas] <> configArgs) >> pure topic
 
 describeGroup :: KafkaEnv -> ConsumerGroupId -> IO GroupSnapshot
 describeGroup env group@(ConsumerGroupId name) = do
@@ -126,6 +142,88 @@ deleteRunGroups env = do
     _ <- runRpk env ["group", "delete", Text.unpack name]
     pure ()
   pure (length owned)
+
+-- | Where one partition's replicas are, as the cluster's metadata reports it.
+data PartitionLeadership = PartitionLeadership
+  { partition :: PartitionId,
+    -- | The identifier of the leading broker; 'Nothing' while the partition
+    -- has no leader.
+    leader :: Maybe Int,
+    leaderEpoch :: Int,
+    replicas :: [Int],
+    offlineReplicas :: [Int]
+  }
+  deriving stock (Eq, Show)
+
+-- | The leadership of every partition of a topic, in partition order. It is
+-- read from cluster metadata alone, which a cluster with one broker down
+-- still answers; an offsets request would fail until the dead leader is
+-- replaced. A topic the cluster does not know has no partitions.
+describeLeadership :: KafkaEnv -> TopicName -> IO [PartitionLeadership]
+describeLeadership env topic = leadershipFromClusterInfo topic <$> clusterInfo env
+
+partitionLeader :: KafkaEnv -> TopicName -> PartitionId -> IO (Maybe Int)
+partitionLeader env topic wanted = do
+  leadership <- describeLeadership env topic
+  pure case [item.leader | item <- leadership, item.partition == wanted] of
+    found : _ -> found
+    [] -> Nothing
+
+-- | Wait up to the given number of seconds for a partition to have a leader
+-- the predicate accepts. 'Left' carries the last leader seen. Metadata that
+-- cannot be read during a fault counts as no leader, not as an error.
+awaitLeader :: KafkaEnv -> TopicName -> PartitionId -> Int -> (Int -> Bool) -> IO (Either (Maybe Int) Int)
+awaitLeader env topic wanted seconds accepted = loop (seconds * 5) Nothing
+  where
+    loop :: Int -> Maybe Int -> IO (Either (Maybe Int) Int)
+    loop remaining previous = do
+      current <- either (const previous) id <$> tryIO (partitionLeader env topic wanted)
+      case current of
+        Just found | accepted found -> pure (Right found)
+        _ | remaining <= 0 -> pure (Left current)
+        _ -> threadDelay 200000 >> loop (remaining - 1) current
+    tryIO :: IO a -> IO (Either IOException a)
+    tryIO = try
+
+-- | The identifiers of the brokers registered with the cluster right now.
+liveBrokerIds :: KafkaEnv -> IO [Int]
+liveBrokerIds env = brokerIdsFromClusterInfo <$> clusterInfo env
+
+clusterInfo :: KafkaEnv -> IO Value
+clusterInfo env = do
+  output <- runRpk env ["cluster", "info", "--print-detailed-topics", "--format", "json"]
+  maybe (ioError (userError "rpk cluster info returned invalid JSON")) pure (decodeStrict' (ByteString.pack output))
+
+-- | Read one topic's leadership out of @rpk cluster info --print-detailed-topics
+-- --format json@.
+leadershipFromClusterInfo :: TopicName -> Value -> [PartitionLeadership]
+leadershipFromClusterInfo (TopicName wanted) document =
+  sortOn
+    (.partition)
+    [ PartitionLeadership
+        { partition = PartitionId (integer "partition" item),
+          leader = case numberMaybe "leader" item of Just found | found >= 0 -> Just (fromIntegral found); _ -> Nothing,
+          leaderEpoch = integer "leader_epoch" item,
+          replicas = integers "replicas" item,
+          offlineReplicas = integers "offline_replicas" item
+        }
+    | topic <- members "topics" document,
+      fieldText "name" topic == Just wanted,
+      item <- members "partitions" topic
+    ]
+  where
+    integer key item = maybe 0 fromIntegral (numberMaybe key item)
+
+brokerIdsFromClusterInfo :: Value -> [Int]
+brokerIdsFromClusterInfo document = [fromIntegral identifier | broker <- members "brokers" document, Just identifier <- [numberMaybe "id" broker]]
+
+members :: Text -> Value -> [Value]
+members key value = case field key value of
+  Just (Array values) -> Vector.toList values
+  _ -> []
+
+integers :: Text -> Value -> [Int]
+integers key value = [fromIntegral number | Number scientific <- members key value, Just number <- [toBoundedInteger scientific :: Maybe Int64]]
 
 decodeNames :: Text -> String -> IO [Text]
 decodeNames key output = case decodeStrict' (ByteString.pack output) of

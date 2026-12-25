@@ -5,9 +5,14 @@
 ### New Features
 
 - First release of the private Kafka broker fixture. `withKafkaEnv` starts one Redpanda broker in a container for a run, or wraps external brokers, and `kafkaProvider` registers it as the named resource `kafka`.
+- The backend `apache-kafka-process` starts one or three Apache Kafka processes, each a combined broker and controller, from the distribution `KENSHOU_KAFKA_HOME` names. `requestCluster` asks for it. A missing distribution or a missing `rpk` is an infrastructure failure, never a skip.
+- `env.nodes`, `nodeAt` and `requireNodes` give a scenario each broker's own `kill`, `stop`, `start`, `isRunning` and `generation`.
+- `describeLeadership`, `partitionLeader`, `awaitLeader` and `liveBrokerIds` read partition leadership and broker membership from cluster metadata, which a cluster with one broker down still answers.
+- `createTopics` replicates a topic to every broker the fixture started.
 - Up to four proxied lanes between clients and the broker for fault injection, and an unproxied control listener that keeps answering while a lane is faulted.
 - Topic and group administration for oracles: `createTopics`, `describeGroup`, `awaitGroup`, `deleteRunTopics`, `deleteRunGroups`, `groupLag`, `topicLag`.
-- `remainingRunResources` lists the container and work directory a run still holds after its broker has closed, so a scenario can assert that it left nothing behind.
+- `remainingRunResources` lists the container, broker processes and work directory a run still holds after its broker has closed, so a scenario can assert that it left nothing behind.
+- A run sweeps what a killed run left behind, including broker processes that still run from a dead run's own directory.
 - The package defines `BrokerAddress`, `TopicName`, `ConsumerGroupId` and `PartitionId` itself and depends on no Kafka client library.
 - The JSON Schema `kenshou.kafka-env/v1` for the resource's specification ships in `schemas/`.
 
