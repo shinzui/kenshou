@@ -114,6 +114,22 @@ After the first `cabal build`, `cohort check` compares cabal's resolved plan
 agree. A run that must use an identity resolved elsewhere, such as one built
 by Nix, reads it from the file named by `KENSHOU_COHORT_IDENTITY`.
 
+To keep several cohorts built at once, give each its own build directory and
+name its descriptor. `--descriptor` selects the cohort, so `cohort/active.project`
+stays unchanged:
+
+```bash
+cabal build all --project-file=cohort/head.project --builddir=dist-head
+"$K" cohort check --descriptor cohort/head.json --plan-json dist-head/cache/plan.json
+"$K" cohort show --json --descriptor cohort/head.json \
+  --plan-json dist-head/cache/plan.json > dist-head/cohort-identity.json
+KENSHOU_COHORT_IDENTITY=dist-head/cohort-identity.json "$K" run --all
+```
+
+Here `"$K"` is the executable built into `dist-head`. A cohort project file
+used this way must be complete on its own: it cannot rely on settings that
+only `cabal.project` supplies.
+
 ## Declare a layer bundle
 
 A bundle starts from `mkBundle`, which takes the layer identifier, the
@@ -564,7 +580,8 @@ See [ADR-23](../adr/0023-derive-fix-dispositions-from-frozen-evidence.md).
 
 ## Compare verification rounds
 
-Run `"$K" cohort show --json` when each arm is active and save the two
+Run `"$K" cohort show --json` when each arm is active, or name each arm's
+descriptor and plan with `--descriptor` and `--plan-json`, and save the two
 outputs as `baseline-identity.json` and `candidate-identity.json`. Keep the
 published baseline run IDs or canonical concept references in a JSON array
 named `baseline-runs.json`. A baseline can include runs from several plans.

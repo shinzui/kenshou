@@ -32,8 +32,11 @@ import Options.Applicative
 data Command = CohortCommand CohortCommand
   deriving stock (Eq, Show)
 
+-- | @show@ carries the JSON switch, the project directory, the plan override, the
+-- descriptor that names the cohort, and a captured identity file. @check@ carries
+-- the project directory, the plan override, the descriptor, and the identity file.
 data CohortCommand
-  = CohortShow Bool FilePath (Maybe FilePath) (Maybe FilePath)
+  = CohortShow Bool FilePath (Maybe FilePath) (Maybe FilePath) (Maybe FilePath)
   | CohortCheck FilePath (Maybe FilePath) (Maybe FilePath) (Maybe FilePath)
   deriving stock (Eq, Show)
 
@@ -60,6 +63,7 @@ cohortCommandParser =
         <$> switch (long "json" <> help "Write kenshou.cohort-identity/v1 JSON")
         <*> projectDirOption
         <*> optional planJsonOption
+        <*> optional descriptorOption
         <*> optional identityOption
     checkParser = CohortCheck <$> projectDirOption <*> optional planJsonOption <*> optional descriptorOption <*> optional identityOption
 
@@ -73,4 +77,4 @@ identityOption :: Parser FilePath
 identityOption = strOption (long "identity" <> metavar "FILE" <> help "Read a captured cohort identity instead of a cabal plan")
 
 descriptorOption :: Parser FilePath
-descriptorOption = strOption (long "descriptor" <> metavar "FILE" <> help "Override the active cohort descriptor")
+descriptorOption = strOption (long "descriptor" <> metavar "FILE" <> help "Resolve the cohort this descriptor names instead of the active one")

@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: kenshou-cli
-version: 0.1.4.0
+version: 0.2.0.0
 synopsis: Operator command library for the Kenshou verification harness
 description: Operator and automation interface for the Kenshou verification harness.
 license: BSD-3-Clause
@@ -107,6 +107,7 @@ test-suite kenshou-cli-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
+    CohortSpec
     OwnersSpec
     Paths_kenshou_cli
     PerfSessionSpec

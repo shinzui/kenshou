@@ -7,7 +7,8 @@ round and evaluation identifiers that describe the work.
 ## Open and plan
 
 Capture the owner snapshot with `kenshou owners snapshot`, and capture each
-identity with `kenshou cohort show --json` while its cohort is active.
+identity with `kenshou cohort show --json` while its cohort is active, or with
+`--descriptor FILE --plan-json FILE` for a cohort built into its own directory.
 Supply a JSON array of explicit published run IDs or concept references for
 `--baseline-runs`. Use `--bundle`, `--bundle-uri`, and `--run-data` to locate
 published evidence when needed.

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0.0 - 2026-12-25
+
+### Breaking Changes
+
+- `Kenshou.Cli.Options.CohortShow` gains a fourth field, the descriptor path, before the identity path. Code that builds or matches the constructor must supply it.
+
+### New Features
+
+- `kenshou cohort show --descriptor FILE` resolves the identity of the cohort the descriptor names, from the plan given by `--plan-json` or the default plan. A project can build several cohorts into separate build directories and capture each one's identity without changing `cohort/active.project`. The option takes precedence over `KENSHOU_COHORT_IDENTITY` and cannot be combined with `--identity`.
+
+### Bug Fixes
+
+- `kenshou cohort check --descriptor FILE` no longer fails with "active cohort name does not match descriptor name" when the descriptor names a cohort other than the active one. It checks the plan against the descriptor it was given.
+
 ## 0.1.4.0 - 2026-11-19
 
 ### New Features

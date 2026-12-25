@@ -1,5 +1,6 @@
 module Main (main) where
 
+import CohortSpec qualified
 import Control.Concurrent (forkIO, killThread, threadDelay)
 import Control.Exception (bracket, finally)
 import Control.Monad (forM_)
@@ -59,6 +60,7 @@ main =
 
 runSpecs :: IO ()
 runSpecs = hspec do
+  CohortSpec.spec
   RoundSpec.spec
   PerfSessionSpec.spec
   OwnersSpec.spec
