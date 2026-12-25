@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-25
+* **Create**: Filed IR-6: give a scenario the cohort identity of its run, originating from mori://shinzui/rdkafka-hs-kenshou/okf/friction-log/concepts/FRIC-3.
+
 ## 2026-11-20
 
 * **Update**: Implement the generic frozen verification round protocol for IR-5 under ExecPlan 11.
