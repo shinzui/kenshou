@@ -282,6 +282,40 @@ resourceProvisioningSpec = describe "resource provisioning" do
     path ["environment", "resources", "stub"] runSpec `shouldBe` Just (object ["mode" .= ("default" :: Text)])
     path ["fingerprint", "resources", "stub"] runResult `shouldBe` Just (object ["kind" .= ("stub" :: Text)])
     path ["outcome"] runResult `shouldBe` Just (String "passed")
+    -- A layer that names no native library leaves both documents as they were.
+    path ["fingerprint", "nativeLibraries"] runResult `shouldBe` Nothing
+    path ["compatibility", "inputs", "nativeLibraries"] runResult `shouldBe` Nothing
+  it "records the native libraries the run's layer names in the fingerprint and the compatibility inputs" $ withSystemTempDirectory "kenshou-native" \root -> do
+    let libraries = Map.fromList [("libexample", "2.15.0")] :: Map.Map Text Text
+        run bundle = do
+          registry <- expectRight (mkRegistry [bundle, otherLayer])
+          scenarioId <- expectRight (parseScenarioId "acme/widget/correctness/uses-stub")
+          output <- executeRun (RunnerConfig registry root (identityWith []) Nothing False False []) (minimalRunSpec scenarioId) >>= expectRight
+          decodeFile (output.directory </> "run-result.json")
+        -- Another layer's libraries are not this run's.
+        otherLayer = (mkBundle (either (error . Text.unpack) id (mkLayerId "other")) [] []) {Bundle.nativeLibraries = pure (Map.singleton "libunrelated" "9")}
+    named <- run (bundleWith ignore) {Bundle.nativeLibraries = pure libraries}
+    path ["fingerprint", "nativeLibraries"] named `shouldBe` Just (toJSON libraries)
+    path ["compatibility", "inputs", "nativeLibraries"] named `shouldBe` Just (toJSON libraries)
+    unnamed <- run (bundleWith ignore)
+    path ["compatibility", "comparisonKey"] named `shouldNotBe` path ["compatibility", "comparisonKey"] unnamed
+    -- A layer that cannot report its libraries records why, and names none.
+    failing <- run (bundleWith ignore) {Bundle.nativeLibraries = ioError (userError "libexample is not loaded")}
+    path ["fingerprint", "nativeLibraries"] failing `shouldBe` Nothing
+    path ["outcome"] failing `shouldBe` Just (String "passed")
+    case path ["observations"] failing of
+      Just (Array observations) -> length (filter (maybe False (\case String message -> "native library versions are unavailable" `Text.isPrefixOf` message; _ -> False) . path ["message"]) (toList observations)) `shouldBe` 1
+      _ -> expectationFailure "the run result has no observations"
+  it "gives a scenario the cohort identity its result records" $ withSystemTempDirectory "kenshou-cohort" \root -> do
+    seen <- newIORef Nothing
+    let scenario = (roundtrip ignore) {requires = noEnvironment, run = \context -> modifyIORef' seen (const (Just context.cohort)) >> pure (ScenarioReport Passed Nothing [])}
+        cohort = (identityWith []) {identityPlanHash = PlanHash "sha256:seen-by-the-scenario"}
+    registry <- expectRight (mkRegistry [mkBundle layer [scenario] []])
+    scenarioId <- expectRight (parseScenarioId "acme/widget/correctness/uses-stub")
+    output <- executeRun (RunnerConfig registry root cohort Nothing False False []) (minimalRunSpec scenarioId) >>= expectRight
+    readIORef seen `shouldReturn` Just cohort
+    recorded <- decodeFile (output.directory </> "run-result.json")
+    path ["cohort"] recorded `shouldBe` Just (toJSON cohort)
   where
     decodeFile file = eitherDecodeFileStrict' file >>= either fail pure :: IO Value
     path [] value = Just value
@@ -422,7 +456,7 @@ manifestSpec = describe "artifact manifests" do
 
 goldenSpec :: Spec
 goldenSpec = describe "JSON goldens" do
-  mapM_ roundTrips ["run-spec.minimal.json", "run-spec.effective.json", "run-spec.external.json", "run-result.passed.json", "run-result.known-defect.json", "manifest.json", "scenario-list.json"]
+  mapM_ roundTrips ["run-spec.minimal.json", "run-spec.effective.json", "run-spec.external.json", "run-result.passed.json", "run-result.known-defect.json", "run-result.native-libraries.json", "manifest.json", "scenario-list.json"]
   where
     roundTrips name = it ("round-trips " <> name <> " canonically") do
       original <- decodeGolden name

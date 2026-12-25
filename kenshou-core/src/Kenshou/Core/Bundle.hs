@@ -68,11 +68,17 @@ data LayerBundle = LayerBundle
     -- subject.
     evidenceSubject :: Maybe Text,
     -- | Cell capabilities the suite's runs need.
-    routingRules :: [RoutingRule]
+    routingRules :: [RoutingRule],
+    -- | The native libraries this layer's code loads, by name, with the version
+    -- each reports for itself at run time. The kernel runs the action once for
+    -- every run of the layer's scenarios, after the scenario, and records what
+    -- it returns in the run's fingerprint and compatibility inputs. A layer
+    -- that names none leaves both documents as they were.
+    nativeLibraries :: IO (Map.Map Text Text)
   }
 
 mkBundle :: LayerId -> [Scenario] -> [WorkerRole] -> LayerBundle
-mkBundle layer scenarios roles = LayerBundle {layer, scenarios, roles, migrations = [], rules = [], resources = [], oracles = [], advisoryLabels = [], methodology = Nothing, evidenceSubject = Nothing, routingRules = []}
+mkBundle layer scenarios roles = LayerBundle {layer, scenarios, roles, migrations = [], rules = [], resources = [], oracles = [], advisoryLabels = [], methodology = Nothing, evidenceSubject = Nothing, routingRules = [], nativeLibraries = pure Map.empty}
 
 -- | A named registry check. Each message 'check' returns becomes a 'RegistryError'
 -- prefixed with the scenario identifier.

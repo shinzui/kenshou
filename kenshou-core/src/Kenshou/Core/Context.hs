@@ -29,6 +29,7 @@ import Data.Time (UTCTime, getCurrentTime)
 import Data.Word (Word64)
 import GHC.Clock (getMonotonicTimeNSec)
 import GHC.Stack (HasCallStack)
+import Kenshou.Core.Cohort (CohortIdentity)
 import Kenshou.Core.Dimension (Dimensions)
 import Kenshou.Core.Env.Postgres (PostgresEnv)
 import Kenshou.Core.Id (RunId, ScenarioId, Seed, deriveGen)
@@ -80,7 +81,11 @@ data RunContext = RunContext
     comparison :: Maybe ComparisonMembership,
     outDir :: FilePath,
     logger :: Logger,
-    state :: RunState
+    state :: RunState,
+    -- | The resolved cohort identity this run's result records. A scenario
+    -- reads it here instead of resolving one itself, so what it judges is what
+    -- the result names, however the runner was given its identity.
+    cohort :: CohortIdentity
   }
 
 newtype InfrastructureError = InfrastructureError Text deriving stock (Eq, Show)

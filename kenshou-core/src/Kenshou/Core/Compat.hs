@@ -2,6 +2,7 @@ module Kenshou.Core.Compat
   ( CompatField (..),
     CompatInputs (..),
     compatInputs,
+    withNativeLibraries,
     comparisonKey,
     seriesKey,
     compatibleExcept,
@@ -39,6 +40,8 @@ data CompatField
   | CfSchemas
   | CfCohort
   | CfResource ResourceName
+  | -- | A native library, by the name its layer gave it.
+    CfNativeLibrary Text
   deriving stock (Eq, Show)
 
 data CompatInputs = CompatInputs
@@ -46,12 +49,21 @@ data CompatInputs = CompatInputs
     spec :: EffectiveRunSpec,
     postgres :: Maybe PgSettingsSnapshot,
     schemas :: [MigrationSetName],
-    cohortPlanHash :: Text
+    cohortPlanHash :: Text,
+    -- | Versions of the native libraries the run's layer loaded, by name. Two
+    -- runs that loaded different versions do not compare. Empty for a layer
+    -- that names none, and then absent from the rendered inputs.
+    nativeLibraries :: Map Text Text
   }
   deriving stock (Eq, Show)
 
+-- | The inputs of a run that names no native library. Add the libraries its
+-- layer supplies with 'withNativeLibraries'.
 compatInputs :: EffectiveRunSpec -> Maybe PgSettingsSnapshot -> [MigrationSetName] -> CohortIdentity -> CompatInputs
-compatInputs spec postgres schemas cohort = CompatInputs suiteVersion spec postgres schemas (unPlanHash cohort.identityPlanHash)
+compatInputs spec postgres schemas cohort = CompatInputs suiteVersion spec postgres schemas (unPlanHash cohort.identityPlanHash) Map.empty
+
+withNativeLibraries :: Map Text Text -> CompatInputs -> CompatInputs
+withNativeLibraries libraries inputs = inputs {nativeLibraries = libraries}
 
 comparisonKey :: CompatInputs -> Text
 comparisonKey = sha256Hex . canonicalEncode . comparisonValue
@@ -84,6 +96,9 @@ compatibilityValue includeCohort inputs =
       "schemas" .= fmap renderMigrationSetName inputs.schemas
     ]
       <> renderResourceInputs inputs.spec.environment.resources
+      -- Omitted when empty, so a run that names no native library renders the
+      -- inputs, and so the keys, it always did.
+      <> ["nativeLibraries" .= inputs.nativeLibraries | not (Map.null inputs.nativeLibraries)]
       <> ["cohortPlanHash" .= inputs.cohortPlanHash | includeCohort]
 
 -- | compat-key/v1 shim: keeps Kafka comparison keys stable for recorded baselines.
@@ -111,7 +126,9 @@ differences left right =
     <> [CfDimension DimPgVersion | left.spec.dimensions.pgVersion /= right.spec.dimensions.pgVersion]
     <> [CfKnob name | name <- Set.toAscList knobNames, Map.lookup name leftKnobs /= Map.lookup name rightKnobs]
     <> [CfResource name | name <- Set.toAscList resourceNames, Map.lookup name left.spec.environment.resources /= Map.lookup name right.spec.environment.resources]
+    <> [CfNativeLibrary name | name <- Set.toAscList libraryNames, Map.lookup name left.nativeLibraries /= Map.lookup name right.nativeLibraries]
   where
+    libraryNames = Map.keysSet left.nativeLibraries <> Map.keysSet right.nativeLibraries
     resourceNames = Map.keysSet left.spec.environment.resources <> Map.keysSet right.spec.environment.resources
     leftKnobs = Knob.resolvedKnobsMap left.spec.knobs
     rightKnobs = Knob.resolvedKnobsMap right.spec.knobs

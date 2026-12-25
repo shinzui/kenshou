@@ -15,7 +15,8 @@ anchors:
 
 The `kenshou.compat-key/v1` comparison key hashes canonical compatibility
 inputs such as scenario revision, knobs, dimensions, phases, machine and
-PostgreSQL profiles, and schemas. It excludes the resolved cohort's solver plan
+PostgreSQL profiles, schemas, and the versions of any native libraries the
+run's layer names. It excludes the resolved cohort's solver plan
 hash so a candidate [cohort](cohort.md) can be compared to a baseline when the
 intended varying axis is declared. The [series key](series-key.md) includes
 that plan hash.

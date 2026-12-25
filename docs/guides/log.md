@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-25
+
+* **Update**: DOC-1 describes naming native libraries on a bundle and reading the run's cohort from the context.
+
 * **Update**: DOC-1 describes the private Kafka broker fixture shipped as kenshou-kafka-broker.
 
 ## 2026-11-20

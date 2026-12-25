@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-25
+
+* **Update**: IR-6 is completed: kenshou-core 0.3.0.0 gives a scenario the cohort identity of its run as context.cohort.
+
 * **Create**: Filed IR-6: give a scenario the cohort identity of its run, originating from mori://shinzui/rdkafka-hs-kenshou/okf/friction-log/concepts/FRIC-3.
 
 ## 2026-11-20

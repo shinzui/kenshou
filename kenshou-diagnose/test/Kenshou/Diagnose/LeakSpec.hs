@@ -62,7 +62,7 @@ spec = describe "Kenshou.Diagnose.Leak" do
     case parseScenarioId "selftest/diagnose/benchmark/refuses-major-gc" of
       Left err -> expectationFailure (show err)
       Right scenario -> do
-        let runContext = RunContext undefined scenario undefined undefined undefined undefined undefined undefined undefined undefined undefined undefined
+        let runContext = RunContext undefined scenario undefined undefined undefined undefined undefined undefined undefined undefined undefined undefined undefined
         withMajorGcProbe runContext 1 (pure ()) `shouldThrow` anyIOException
 
   it "keeps the actual header contract in the default catalog" do

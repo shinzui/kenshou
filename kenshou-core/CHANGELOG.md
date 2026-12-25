@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.3.0.0 - 2026-12-25
+
+### Breaking Changes
+
+- `Kenshou.Core.Context.RunContext` adds the field `cohort`, the resolved cohort identity the run's result records. Code that builds a `RunContext` positionally must supply it.
+- `Kenshou.Core.Bundle.LayerBundle` adds the field `nativeLibraries`. Bundles built with `mkBundle` are unaffected; code that builds a `LayerBundle` with the constructor must supply it.
+- `Kenshou.Core.Compat.CompatInputs` adds the field `nativeLibraries`, and `CompatField` adds the constructor `CfNativeLibrary`. Exhaustive matches must handle it.
+- `suiteVersion` is now `0.3.0.0`. It is part of comparison and series keys, so runs made with this version do not compare with runs made with 0.2.0.0.
+
+### New Features
+
+- A layer bundle can name the native libraries its code loads: `nativeLibraries` is an action returning each library's name and the version it reports for itself. The kernel runs it once per run of the layer's scenarios, after the scenario, and records the result under `fingerprint.nativeLibraries` and `compatibility.inputs.nativeLibraries` of the run result. Two runs that loaded different versions therefore have different keys, and `compare` refuses the pair.
+- A layer that names no native library renders the compatibility inputs it always did. The golden `test/golden/compat-inputs.json`, written by 0.2.0.0, checks that byte for byte.
+- If the action throws, the run keeps its outcome, records an `error` observation that says why, and names no native library.
+- A scenario reads the cohort its result will record from `context.cohort`, whether the runner got the identity from the project, from `KENSHOU_COHORT_IDENTITY` or from `--cohort-identity`.
+- `withNativeLibraries` sets the libraries on compatibility inputs built by `compatInputs`.
+
+### Other Changes
+
+- The run-result schema describes the two new members. Both are optional, and the schema identifier stays `v1`.
+- Every harness package that depends on the kernel now requires `kenshou-core ^>=0.3.0.0`.
+
 ## 0.2.0.0 - 2026-11-19
 
 ### Breaking Changes

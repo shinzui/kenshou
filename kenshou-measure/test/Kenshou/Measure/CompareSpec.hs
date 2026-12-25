@@ -1,11 +1,13 @@
 module Kenshou.Measure.CompareSpec (spec) where
 
 import Data.Aeson (Value (Null), encode, object, (.=))
+import Data.Aeson.Types (Pair)
 import Data.ByteString.Char8 qualified as ByteString
 import Data.ByteString.Lazy qualified as LazyByteString
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
+import Data.Text qualified as Text
 import Kenshou.Core.Outcome (Outcome (..))
 import Kenshou.Measure.Compare
 import Kenshou.Measure.Compare.Compatibility
@@ -38,6 +40,20 @@ spec = do
             result.candidateRuns `shouldBe` candidateIds
             result.startedAt `shouldSatisfy` (<= result.finishedAt)
             result.design `shouldBe` "sequential"
+
+    it "compares runs that loaded the same native library and refuses a pair whose versions differ" do
+      withSystemTempDirectory "kenshou-comparison-native" $ \root -> do
+        let arm name version = do
+              let dirs = [root </> version </> show index </> name | index <- [1 :: Int .. 3]]
+              sequence_ [writeRunWith ["nativeLibraries" .= object ["libexample" .= version]] dir (Text.pack (name <> "-" <> version <> "-" <> show index)) (Text.pack name) | (dir, index) <- zip dirs [1 :: Int ..]]
+              pure dirs
+        baseline <- arm "released" "2.15.0"
+        sameLibrary <- arm "head" "2.15.0"
+        otherLibrary <- arm "head" "2.16.0"
+        compared <- compareRuns testPolicy (VaryCohort :| []) baseline sameLibrary
+        either show (const "compared") compared `shouldBe` "compared"
+        refused <- compareRuns testPolicy (VaryCohort :| []) baseline otherLibrary
+        either show (const "compared") refused `shouldBe` show (CompareError "run compatibility inputs differ outside the declared varying axes")
 
   describe "pairedSchedule" do
     it "assigns one shared seed to each pair in ABBA order" do
@@ -120,14 +136,18 @@ policyJson pairs iterations =
     )
 
 writeRun :: FilePath -> Text -> Text -> IO ()
-writeRun directory runId cohort = do
+writeRun = writeRunWith []
+
+-- | A run result whose compatibility inputs carry the extra members.
+writeRunWith :: [Pair] -> FilePath -> Text -> Text -> IO ()
+writeRunWith extraInputs directory runId cohort = do
   createDirectoryIfMissing True directory
   let summary = MeasurementSummary "benchmark" [] (SummaryWindow 0 1 1) Map.empty Map.empty []
       document =
         object
           [ "runId" .= runId,
             "outcome" .= ("passed" :: Text),
-            "compatibility" .= object ["inputs" .= object ["cohortPlanHash" .= cohort]],
+            "compatibility" .= object ["inputs" .= object (["cohortPlanHash" .= cohort] <> extraInputs)],
             "fingerprint" .= object ["host" .= object ["os" .= ("darwin" :: Text)]],
             "summaries" .= object ["measurements" .= object ["measurements" .= summary]]
           ]

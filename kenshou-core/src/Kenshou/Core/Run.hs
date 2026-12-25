@@ -17,16 +17,16 @@ import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Time (diffUTCTime, getCurrentTime)
-import Kenshou.Core.Bundle (Registry, lookupResource, registryMigrationSets)
+import Kenshou.Core.Bundle (LayerBundle (..), Registry, lookupBundle, lookupResource, registryMigrationSets)
 import Kenshou.Core.Canonical (sha256Hex)
 import Kenshou.Core.Cohort (CohortIdentity (..), PlanHash (..))
-import Kenshou.Core.Compat (comparisonKey, compatInputs, seriesKey)
+import Kenshou.Core.Compat (comparisonKey, compatInputs, seriesKey, withNativeLibraries)
 import Kenshou.Core.Context
 import Kenshou.Core.Env (EnvRequirements (..), PostgresRequirement (..))
 import Kenshou.Core.Env.Postgres (EnvError (..), PgSettingsSnapshot, PostgresEnv (..), withPostgresEnvKeeping, withPostgresEnvNamed)
 import Kenshou.Core.Fingerprint (HostFingerprint (..), collectHostFingerprint, hostValue, kenshouValue, runtimeValue)
-import Kenshou.Core.Id (renderRunId, unSeed)
-import Kenshou.Core.Log (Severity (Warning), withLogger)
+import Kenshou.Core.Id (ScenarioId (..), renderRunId, unSeed)
+import Kenshou.Core.Log (Severity (Error, Warning), withLogger)
 import Kenshou.Core.Manifest (writeManifest)
 import Kenshou.Core.Outcome (Outcome (..), outcomeExitCode)
 import Kenshou.Core.Resource (ProvisionedResource (..), ResourceName, ResourceProvider (..), renderResourceName)
@@ -69,21 +69,23 @@ executeRun config input = do
           (result, mediaTypes) <- withLogger (directory </> "logs" </> "harness.jsonl") spec.runId \logger -> do
             startedAt <- getCurrentTime
             state <- newRunState
-            let context = RunContext spec.runId spec.scenario spec.knobs spec.dimensions spec.seed spec.phases (Environment Nothing Map.empty Map.empty) spec.environment spec.comparison directory logger state
+            let context = RunContext spec.runId spec.scenario spec.knobs spec.dimensions spec.seed spec.phases (Environment Nothing Map.empty Map.empty) spec.environment spec.comparison directory logger state config.cohort
             (report, postgresSnapshot, extraPostgresSnapshots, resourceFingerprints) <- runScenario config scenario spec context
             endedAt <- getCurrentTime
             host <- collectHostFingerprint
             when (host.revision == Nothing) (observe context "harness" Warning "harness revision is unavailable")
+            native <- layerNativeLibraries config.registry context
             (summaries, observations, phaseTimings, mediaTypes) <- readRunState state
             workingDirectory <- getCurrentDirectory
             let (defect, blocking, exitCode) = defectDisposition config.strictKnownDefects config.cohort scenario report
                 schemas = maybe [] (.schemas) scenario.requires.postgres
-                inputs = compatInputs spec postgresSnapshot schemas config.cohort
+                inputs = withNativeLibraries native (compatInputs spec postgresSnapshot schemas config.cohort)
                 compatibility = object ["algorithm" .= ("kenshou.compat-key/v1" :: Text), "comparisonKey" .= comparisonKey inputs, "seriesKey" .= seriesKey inputs, "inputs" .= inputs]
                 fingerprint =
                   object $
                     ["placement" .= spec.environment.placement, "machineProfile" .= spec.environment.machineProfile, "host" .= hostValue host, "runtime" .= runtimeValue host, "kenshou" .= kenshouValue host, "postgres" .= postgresSnapshot, "extraPostgres" .= extraPostgresSnapshots, "cell" .= config.cellFingerprint]
                       <> ["resources" .= resourceFingerprints | not (Map.null resourceFingerprints)]
+                      <> ["nativeLibraries" .= native | not (Map.null native)]
                 invocation = object ["argv" .= config.argv, "workingDirectory" .= workingDirectory]
                 result = RunResult spec.runId spec.scenario spec.scenarioRevision scenario.tier report.outcome blocking exitCode report.reason report.failures defect (unSeed spec.seed) (sha256Hex specBytes) spec.comparison startedAt endedAt (realToFrac (diffUTCTime endedAt startedAt)) phaseTimings config.cohort fingerprint compatibility summaries observations invocation
             atomicEncode (directory </> "run-result.json") result
@@ -92,6 +94,20 @@ executeRun config input = do
           atomicEncode (directory </> "manifest.json") manifest
           manifestBytes <- ByteString.readFile (directory </> "manifest.json")
           pure (Right (RunOutput directory result (sha256Hex manifestBytes)))
+
+-- | The native libraries the bundle of the run's layer names. A layer whose
+-- action throws has no native identity for this run: the failure is recorded
+-- as an observation, and the result then does not compare with a run that has
+-- one.
+layerNativeLibraries :: Registry -> RunContext -> IO (Map.Map Text Text)
+layerNativeLibraries registry context = case lookupBundle registry context.scenario.layer of
+  Nothing -> pure Map.empty
+  Just bundle ->
+    try bundle.nativeLibraries >>= \case
+      Right libraries -> pure libraries
+      Left (exception :: SomeException) -> do
+        observe context "harness" Error ("native library versions are unavailable: " <> Text.pack (displayException exception))
+        pure Map.empty
 
 runScenario :: RunnerConfig -> Scenario -> EffectiveRunSpec -> RunContext -> IO (ScenarioReport, Maybe PgSettingsSnapshot, Map.Map Text PgSettingsSnapshot, Map.Map ResourceName Value)
 runScenario config scenario spec context

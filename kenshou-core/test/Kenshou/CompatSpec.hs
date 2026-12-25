@@ -1,13 +1,16 @@
 module Kenshou.CompatSpec (spec) where
 
-import Data.Aeson (Value, eitherDecode, object, toJSON, (.=))
+import Data.Aeson (Value (..), eitherDecode, object, toJSON, (.=))
+import Data.Aeson.Key qualified as Key
+import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as ByteString
 import Data.ByteString.Char8 qualified as ByteString.Char8
+import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
 import Data.Text (Text)
 import Kenshou.Core.Canonical (canonicalEncode)
-import Kenshou.Core.Compat (CompatInputs (..), comparisonKey, seriesKey)
+import Kenshou.Core.Compat (CompatField (..), CompatInputs (..), comparisonKey, compatibleExcept, seriesKey, withNativeLibraries)
 import Kenshou.Core.Dimension (Dimensions (..), MetricsArm (..), PgDurability (..), PgVersion (..), TracingArm (..))
 import Kenshou.Core.Env (mkMigrationSetName)
 import Kenshou.Core.Id (mkSeed, parseRunId, parseScenarioId)
@@ -24,6 +27,29 @@ spec = describe "compatibility inputs" do
   it "renders inputs that name no native library exactly as kenshou-core 0.2.0.0 did" do
     golden <- ByteString.readFile "test/golden/compat-inputs.json"
     canonicalEncode (document recordedCases) `shouldBe` ByteString.Char8.strip golden
+  it "leaves a native library member out of inputs that name none" do
+    mapM_ (\(_, value) -> members (toJSON value) `shouldSatisfy` notElem "nativeLibraries") recordedCases
+  it "renders the native libraries a layer names, and both keys change with them" do
+    let plain = inputs Map.empty
+        loaded = withNativeLibraries (Map.fromList [("libexample", "2.15.0"), ("libother", "1.0")]) plain
+    member "nativeLibraries" (toJSON loaded) `shouldBe` Just (object ["libexample" .= ("2.15.0" :: Text), "libother" .= ("1.0" :: Text)])
+    comparisonKey loaded `shouldNotBe` comparisonKey plain
+    seriesKey loaded `shouldNotBe` seriesKey plain
+    comparisonKey (withNativeLibraries Map.empty loaded) `shouldBe` comparisonKey plain
+  it "refuses to compare runs that loaded different versions of a native library" do
+    let loaded version = withNativeLibraries (Map.singleton "libexample" version) (inputs Map.empty)
+    compatibleExcept [] (loaded "2.15.0") (loaded "2.15.0") `shouldBe` Right ()
+    compatibleExcept [] (loaded "2.15.0") (loaded "2.16.0") `shouldBe` Left (CfNativeLibrary "libexample" :| [])
+    compatibleExcept [] (loaded "2.15.0") (inputs Map.empty) `shouldBe` Left (CfNativeLibrary "libexample" :| [])
+    compatibleExcept [CfNativeLibrary "libexample"] (loaded "2.15.0") (loaded "2.16.0") `shouldBe` Right ()
+    comparisonKey (loaded "2.15.0") `shouldNotBe` comparisonKey (loaded "2.16.0")
+  where
+    members = \case
+      Object fields -> fmap Key.toText (KeyMap.keys fields)
+      _ -> []
+    member name = \case
+      Object fields -> KeyMap.lookup (Key.fromText name) fields
+      _ -> Nothing
 
 recordedCases :: [(Text, CompatInputs)]
 recordedCases =
@@ -56,7 +82,8 @@ inputs resources =
           },
       postgres = Nothing,
       schemas = [right (mkMigrationSetName "acme_schema")],
-      cohortPlanHash = "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"
+      cohortPlanHash = "sha256:0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      nativeLibraries = Map.empty
     }
 
 resource :: Text -> ResourceName

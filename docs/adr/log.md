@@ -1,6 +1,9 @@
 # Bundle Update Log
 
 ## 2026-12-25
+
+* **Addition**: Recorded that a run names the native libraries its layer loads, in its fingerprint and compatibility inputs (ADR-26).
+
 * **Addition**: Recorded that service fixtures ship as their own packages outside the generic set, with no client dependency (ADR-25).
 
 ## 2026-11-20

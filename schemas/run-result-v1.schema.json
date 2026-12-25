@@ -30,12 +30,34 @@
     "seed": {"type": "integer"},
     "spec": {"type": "object", "required": ["path", "sha256"]},
     "cohort": {"type": "object"},
-    "fingerprint": {"type": "object"},
-    "compatibility": {"type": "object", "required": ["algorithm", "comparisonKey", "seriesKey", "inputs"]},
+    "fingerprint": {
+      "type": "object",
+      "properties": {
+        "nativeLibraries": {"$ref": "#/$defs/nativeLibraries"}
+      }
+    },
+    "compatibility": {
+      "type": "object",
+      "required": ["algorithm", "comparisonKey", "seriesKey", "inputs"],
+      "properties": {
+        "inputs": {
+          "type": "object",
+          "properties": {
+            "nativeLibraries": {"$ref": "#/$defs/nativeLibraries"}
+          }
+        }
+      }
+    },
     "summaries": {"type": "object"},
     "observations": {"type": "array"}
   },
   "$defs": {
+    "nativeLibraries": {
+      "description": "The native libraries the run's layer loaded, by name, with the version each reported for itself. Absent when the layer names none.",
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
     "knownDefect": {
       "type": "object",
       "required": ["reference", "summary", "expectedFailures", "status"],

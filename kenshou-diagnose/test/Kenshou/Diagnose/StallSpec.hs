@@ -74,7 +74,7 @@ spec = describe "Kenshou.Diagnose.Stall" do
     runId <- either (expectationFailure . show >=> const (fail "invalid run id")) pure (parseRunId "01997f3a-5b7c-7e21-8a44-0d6c2f9b1e55")
     scenario <- either (expectationFailure . show >=> const (fail "invalid scenario id")) pure (parseScenarioId "selftest/diagnose/concurrency/watchdog")
     state <- newRunState
-    let runContext = RunContext runId scenario undefined undefined undefined undefined undefined undefined undefined directory undefined state
+    let runContext = RunContext runId scenario undefined undefined undefined undefined undefined undefined undefined directory undefined state undefined
         config = Stall.defaultWatchdogConfig {Stall.deadlineSeconds = 0.2, Stall.pollIntervalSeconds = 0.05, Stall.captureStacks = False}
     result <- try @Stall.StallDetected $ Stall.withWatchdog runContext config \watchdog -> do
       _ <- Stall.newProgress watchdog "work" True

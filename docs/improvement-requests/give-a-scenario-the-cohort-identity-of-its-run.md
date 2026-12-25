@@ -6,7 +6,17 @@ generated:
   by: "claude-code/claude-fable-5-2"
   at: "2026-12-25T20:24:33Z"
 requestId: IR-6
-status: proposed
+status: completed
+completedAt: "2026-12-25T21:21:45Z"
+resolution: >-
+  kenshou-core 0.3.0.0 adds the field cohort to Kenshou.Core.Context.RunContext, set from the
+  identity the runner was given, which is also the one it writes into the run result. AC-1:
+  the kernel test "gives a scenario the cohort identity its result records" compares the
+  identity a scenario reads with the cohort in the same run-result.json. AC-2: the CLI tests
+  under "the identity a scenario reads" run a probe scenario by each route (the active
+  project, KENSHOU_COHORT_IDENTITY, and --cohort-identity FILE) with three different
+  identities and compare each summary with its run result. AC-3: the probe layer and the
+  kernel test scenario import kenshou-core alone, and the coupling and plan checks pass.
 origin: mori://shinzui/rdkafka-hs-kenshou/okf/friction-log/concepts/FRIC-3
 acceptanceCriteria:
   - id: AC-1
@@ -76,3 +86,12 @@ value the run result records. The shape is the harness's choice: a field on
   part of this request; the consumer's scenario reads it in the coordinating process.
 - The friction entry that led here is
   `mori://shinzui/rdkafka-hs-kenshou/okf/friction-log/concepts/FRIC-3`.
+
+## Resolution
+
+`kenshou-core` 0.3.0.0 adds `cohort :: CohortIdentity` to `RunContext`. The runner
+sets it from the one identity it holds, and writes the same value into
+`run-result.json`, so the two cannot differ. A scenario reads `context.cohort`.
+
+Worker roles still do not receive the identity. A role that needs it must be sent
+it by the coordinating process.

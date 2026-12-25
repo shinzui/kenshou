@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-25
+* **Update**: The comparison key (TERM-23) includes the versions of the native libraries a run's layer names.
+
 ## 2026-11-20
 
 * **Create**: Define round and round evaluation (TERM-39 and TERM-40).

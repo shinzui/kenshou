@@ -200,6 +200,17 @@ appendSurvivesKillRestart =
     }
 ```
 
+`run` receives a `RunContext`. Besides the knobs, the seed, the environment and
+the output directory, it carries `cohort`: the resolved
+[cohort](../terminology/cohort.md) identity that the same run's result records.
+A scenario that must judge something against the cohort reads it there. It does
+not resolve the cohort again.
+
+```haskell
+builtFrom :: RunContext -> CohortName
+builtFrom context = context.cohort.identityCohort
+```
+
 The same module's `runAppend` shows the correctness toolkit at work. It starts
 worker processes under a supervisor and kills and restarts the writer. Then it
 records the workers' facts in a [fact ledger](../terminology/fact-ledger.md)
@@ -312,6 +323,27 @@ removes only what its own run created. The package's `README.md` describes
 the backends and the specification, and
 [ADR-25](../adr/0025-ship-service-fixtures-as-packages-outside-the-generic-set.md)
 explains why it is a separate package.
+
+### Native libraries
+
+If your layer's code loads a native library, such as a C library behind a
+binding, name it on the bundle. `nativeLibraries` is an action that returns each
+library's name and the version the library reports for itself:
+
+```haskell
+bundle = (mkBundle layer scenarios roles) {nativeLibraries = Map.singleton "libexample" <$> loadedLibexampleVersion}
+```
+
+Ask the library at run time. A version read from the build environment says
+what was meant to be linked, not what was loaded.
+
+The kernel runs the action once for every run of the layer's scenarios and
+records the result in `run-result.json`, under `fingerprint.nativeLibraries` and
+`compatibility.inputs.nativeLibraries`. The second is part of both keys, so
+`compare` refuses a pair of runs that loaded different versions. A cohort cannot
+tell such runs apart, because a Cabal plan names Haskell packages only.
+[ADR-26](../adr/0026-a-run-names-the-native-libraries-its-layer-loads.md) gives
+the reasoning. A layer that names none leaves its results as they were.
 
 ### Oracles
 
