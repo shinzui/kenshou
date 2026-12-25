@@ -1,0 +1,6 @@
+{
+  "backend": "external",
+  "brokers": ["10.0.0.1:9092"],
+  "control": {"kill": ["broker-ctl", "kill"], "stop": ["broker-ctl", "stop"], "start": ["broker-ctl", "start"]},
+  "lanes": 0
+}

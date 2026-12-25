@@ -50,6 +50,10 @@
         local "kenshou-check" "/kenshou-check" {
           inherit kenshou-core;
         };
+      kenshou-kafka-broker =
+        local "kenshou-kafka-broker" "/kenshou-kafka-broker" {
+          inherit kenshou-check kenshou-core;
+        };
       kenshou-measure =
         local "kenshou-measure" "/kenshou-measure" {
           inherit kenshou-core;
@@ -92,6 +96,7 @@
 
       packages.kenshou-core = kenshou-core;
       packages.kenshou-cli = kenshou-cli;
+      packages.kenshou-kafka-broker = kenshou-kafka-broker;
       packages.kenshou-synthetic = kenshou-synthetic;
     };
 }

@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-25
+* **Update**: DOC-1 describes the private Kafka broker fixture shipped as kenshou-kafka-broker.
+
 ## 2026-11-20
 
 * **Update**: Recorded the first release's Hackage index-state and linked its eight verified Nix source hashes in DOC-2.

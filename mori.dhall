@@ -35,6 +35,14 @@ in  Schema.Project::{
             "Correctness toolkit: fact ledgers, invariants, fault injection, process control, and linearizability checking"
         }
       , Schema.Package::{
+        , name = "kenshou-kafka-broker"
+        , type = Schema.PackageType.Library
+        , language = Schema.Language.Haskell
+        , path = Some "./kenshou-kafka-broker"
+        , description = Some
+            "Service fixture: a private Kafka-compatible broker per run, with fault lanes, a control listener, and topic and group administration; depends on no Kafka client"
+        }
+      , Schema.Package::{
         , name = "kenshou-measure"
         , type = Schema.PackageType.Library
         , language = Schema.Language.Haskell

@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-25
+* **Addition**: Recorded that service fixtures ship as their own packages outside the generic set, with no client dependency (ADR-25).
+
 ## 2026-11-20
 
 * **Create**: ADR-24 defines frozen round baselines, arm-bound plans and replayable candidate evaluations.

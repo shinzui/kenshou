@@ -284,6 +284,35 @@ The scenario `synthetic/echo/correctness/resource-roundtrip` in the same file
 declares `requires = requiresResource echoResource`. The provider sets
 `cell = Nothing`, so that scenario can only run locally.
 
+### A private Kafka broker
+
+One resource provider ships with the harness. The package `kenshou-kafka-broker`
+starts a Kafka-compatible broker that belongs to one run, so a scenario may
+kill it or cut clients off from it. Add `kenshou-kafka-broker` to the `subdir`
+list of the git source, depend on it from your layer package, and register the
+provider:
+
+```haskell
+import Kenshou.Core.Env (requiresResource)
+import Kenshou.Core.Resource.Types (legacyKafkaName)
+import Kenshou.Env.Kafka
+
+bundle = (mkBundle layer scenarios roles) {resources = [kafkaProvider]}
+```
+
+A scenario declares `requires = requiresResource legacyKafkaName` and brackets
+its work with `withKafkaEnv`. The environment gives it bootstrap addresses on
+up to four proxied *lanes*, which `Kenshou.Check.Fault.Network` can fault one
+at a time, and administration on a control listener that no fault touches.
+
+The package depends on no Kafka client, so it works beside whichever client
+you verify. Its identifier types have the representation the clients use;
+convert with `coerce`. It refuses the shared broker at loopback port 9092 and
+removes only what its own run created. The package's `README.md` describes
+the backends and the specification, and
+[ADR-25](../adr/0025-ship-service-fixtures-as-packages-outside-the-generic-set.md)
+explains why it is a separate package.
+
 ### Oracles
 
 An [oracle](../terminology/oracle.md) is a SQL query that recomputes the

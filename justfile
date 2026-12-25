@@ -49,6 +49,7 @@ schemas-check:
     check-jsonschema --schemafile schemas/kenshou.cell-capabilities.v1.schema.json kenshou-remote/test/golden/cell-capabilities.json
     check-jsonschema --schemafile schemas/kenshou.cell-route.v1.schema.json kenshou-remote/test/golden/cell-route.json
     check-jsonschema --schemafile schemas/kenshou.parity-report.v1.schema.json kenshou-remote/test/golden/parity-report.json
+    check-jsonschema --schemafile kenshou-kafka-broker/schemas/kenshou.kafka-env.v1.schema.json kenshou-kafka-broker/test/fixtures/kafka-env.*.json
     check-jsonschema --schemafile schemas/component-graph.v1.schema.json kenshou-core/data/components.json
     check-jsonschema --schemafile schemas/run-plan.v1.schema.json kenshou-core/test/golden/run-plan.minimal.json
     check-jsonschema --schemafile schemas/plan-summary.v1.schema.json kenshou-core/test/golden/plan-summary.minimal.json
@@ -105,6 +106,7 @@ haskell-build:
 haskell-test:
     cabal test kenshou-core:tests
     cabal test kenshou-check:test:kenshou-check-test
+    cabal test kenshou-kafka-broker:test:kenshou-kafka-broker-test
     cabal test kenshou-measure:test:kenshou-measure-test
     cabal test kenshou-diagnose:test:kenshou-diagnose-test
     cabal test kenshou-telemetry:test:kenshou-telemetry-test
@@ -185,7 +187,7 @@ docs-index-check:
 
 # The released packages, in the order Hackage must receive them: each one's
 # kenshou dependencies come before it.
-release_packages := "kenshou-core kenshou-measure kenshou-check kenshou-diagnose kenshou-telemetry kenshou-remote kenshou-evidence kenshou-cli kenshou-synthetic"
+release_packages := "kenshou-core kenshou-measure kenshou-check kenshou-kafka-broker kenshou-diagnose kenshou-telemetry kenshou-remote kenshou-evidence kenshou-cli kenshou-synthetic"
 
 # Writes one source tarball per package under dist-newstyle/sdist/.
 [group('release')]

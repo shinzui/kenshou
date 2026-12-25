@@ -45,3 +45,16 @@ The seven packages are committed verbatim in the import commit. The `kenshou-cli
 were extracted and reshaped in one commit (the generic-CLI-library commit that follows
 it); the edits are described in the plan named above. `cohort/` is not imported: this
 repository has its own `harness` cohort.
+
+## Later promotions
+
+`kenshou-kafka-broker/` was copied from the `kenshou-kafka` package of
+`mori://shinzui/keiro-runtime-kenshou` at commit
+`62a56483ad594edb2a653f55d393a1cfcd26d0b6` (2026-11-17) by
+`mori://shinzui/rdkafka-hs-kenshou/plans/2-promote-the-private-kafka-broker-fixture-into-kenshou-and-record-native-library-identity`.
+Only the fixture modules under `src/Kenshou/Env/` and the pure tests of the
+specification and of environment access were taken; the consumer's scenarios,
+roles and models stayed there. The four identifier types the fixture imported
+from a Kafka client were replaced with the package's own
+(`Kenshou.Env.Kafka.Identifiers`), and `schemas/kenshou.kafka-env.v1.json` was
+carried along as `kenshou-kafka-broker/schemas/kenshou.kafka-env.v1.schema.json`.

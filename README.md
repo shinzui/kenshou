@@ -106,6 +106,8 @@ kenshou-core/          scenario kernel: run specs, results, roles, knobs,
                        dimensions, cohort identity, change-aware planning
 kenshou-check/         fact ledgers, invariants, fault injection, process
                        control, linearizability
+kenshou-kafka-broker/  service fixture: a private Kafka-compatible broker
+                       per run, with fault lanes and a control listener
 kenshou-measure/       load generation, recorder, samplers, statistics,
                        paired comparison, health gates
 kenshou-diagnose/      heap-leak verdicts, stall capture, lock graphs,

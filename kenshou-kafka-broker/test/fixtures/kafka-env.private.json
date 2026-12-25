@@ -1,0 +1,7 @@
+{
+  "backend": "redpanda-container",
+  "lanes": 2,
+  "brokerProps": {"group_initial_rebalance_delay": "0"},
+  "readyTimeoutSeconds": 120,
+  "keepData": false
+}
