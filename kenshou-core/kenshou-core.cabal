@@ -140,6 +140,7 @@ test-suite kenshou-core-test
   hs-source-dirs: test
   main-is: Main.hs
   other-modules:
+    Kenshou.CompatSpec
     Kenshou.ConsumerBaseline
     Kenshou.DefectSpec
     Kenshou.PerfCalibrationSpec

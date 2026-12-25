@@ -19,6 +19,7 @@ import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.Encoding qualified as Text.Encoding
 import Database.PostgreSQL.Migrate (migrationComponent, sqlMigration)
+import Kenshou.CompatSpec qualified
 import Kenshou.Core.Bundle (LayerBundle (..), ListFilter (..), RegistryError (..), ScenarioRule (..), allScenarios, emptyListFilter, mkBundle, mkRegistry, registryMigrationSets, requirePgVersionsFor, selectScenarios)
 import Kenshou.Core.Bundle qualified as Bundle
 import Kenshou.Core.Canonical (canonicalEncode)
@@ -91,6 +92,7 @@ main = hspec do
   dimensionSpec
   runSpecSpec
   compatibilitySpec
+  Kenshou.CompatSpec.spec
   manifestSpec
   goldenSpec
   postgresEnvironmentSpec
