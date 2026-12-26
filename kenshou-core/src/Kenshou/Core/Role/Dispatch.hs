@@ -1,5 +1,6 @@
-module Kenshou.Core.Role.Dispatch (runWorker) where
+module Kenshou.Core.Role.Dispatch (runWorker, workerSender) where
 
+import Control.Concurrent.MVar (newMVar, withMVar)
 import Control.Exception (SomeException, displayException, try)
 import Data.Aeson qualified as Aeson
 import Data.ByteString.Char8 qualified as ByteString
@@ -19,17 +20,18 @@ runWorker registry roleName = case lookupRole registry roleName of
   Just role -> do
     channel <- hDuplicate stdout
     hDuplicateTo stderr stdout
+    send <- workerSender channel
     initial <- receiveControl stdin
     case initial of
       Just (CtlInit workerInit) | workerInit.role == roleName -> do
         parentGone <- newIORef False
         let receive = receiveControl stdin >>= \case Nothing -> writeIORef parentGone True >> pure Nothing; message -> pure message
-        outcome <- try (role.run (RoleContext workerInit receive (sendWorker channel) nullLogger)) :: IO (Either SomeException ())
+        outcome <- try (role.run (RoleContext workerInit receive send nullLogger)) :: IO (Either SomeException ())
         case outcome of
-          Left exception -> sendWorker channel (WrkError (Text.pack (displayException exception))) >> pure (ExitFailure 70)
+          Left exception -> send (WrkError (Text.pack (displayException exception))) >> pure (ExitFailure 70)
           Right () -> do
             orphaned <- readIORef parentGone
-            if orphaned then pure (ExitFailure 75) else sendWorker channel (WrkDone Nothing) >> pure ExitSuccess
+            if orphaned then pure (ExitFailure 75) else send (WrkDone Nothing) >> pure ExitSuccess
       _ -> pure (ExitFailure 2)
 
 receiveControl :: Handle -> IO (Maybe ControlMessage)
@@ -41,5 +43,13 @@ receiveControl handle = do
       line <- ByteString.hGetLine handle
       pure (either (const Nothing) Just (Aeson.eitherDecodeStrict' line))
 
-sendWorker :: Handle -> WorkerMessage -> IO ()
-sendWorker handle message = LazyByteString.hPutStrLn handle (Aeson.encode message) >> hFlush handle
+-- | The function a role sends its messages with: each message is one line,
+-- written whole and flushed. Threads of one worker may send at the same
+-- time, for instance a callback thread beside the worker's own loop, and the
+-- supervisor still reads one message a line.
+workerSender :: Handle -> IO (WorkerMessage -> IO ())
+workerSender handle = do
+  lock <- newMVar ()
+  pure \message -> withMVar lock \_ -> do
+    ByteString.hPut handle (LazyByteString.toStrict (Aeson.encode message) <> "\n")
+    hFlush handle

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0.1 - 2026-12-26
+
+### Bug Fixes
+
+- A worker's `send` writes each message as one whole line, and threads of one worker may call it at the same time. Before, a message was written in pieces without a lock, so a role that sent from a callback thread beside its own loop could put one message inside another, and the supervisor then read neither as a message. `Kenshou.Core.Role.Dispatch.workerSender` is the function behind `RoleContext.send`.
+
+### Other Changes
+
+- `suiteVersion` is now `0.3.0.1`. It is part of comparison and series keys, so runs made with this version do not compare with runs made with 0.3.0.0.
+
 ## 0.3.0.0 - 2026-12-25
 
 ### Breaking Changes

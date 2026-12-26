@@ -53,6 +53,7 @@ import Kenshou.PerfSpec qualified
 import Kenshou.PlanSpec qualified
 import Kenshou.ResourceSpec qualified
 import Kenshou.ScopeSpec qualified
+import Kenshou.WorkerSendSpec qualified
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
@@ -99,6 +100,7 @@ main = hspec do
   migrationPlanSpec
   Kenshou.PlanSpec.spec
   Kenshou.ResourceSpec.spec
+  Kenshou.WorkerSendSpec.spec
   Kenshou.PerfPreparedSpec.spec
   Kenshou.PerfSpec.spec
 
