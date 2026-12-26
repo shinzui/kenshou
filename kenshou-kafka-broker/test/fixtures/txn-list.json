@@ -1,0 +1,1 @@
+[{"broker":0,"transaction_id":"probe-mover","producer_id":0,"state":"Ongoing"},{"broker":1,"transaction_id":"probe-other","producer_id":1000,"state":"Empty"}]

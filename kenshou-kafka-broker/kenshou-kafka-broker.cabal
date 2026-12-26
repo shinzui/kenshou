@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: kenshou-kafka-broker
-version: 0.1.1.0
+version: 0.1.2.0
 synopsis: Private, disposable Kafka brokers for Kenshou scenarios
 description:
   Starts a Kafka-compatible broker that belongs to one run, puts fault-injection
@@ -25,10 +25,12 @@ extra-source-files:
   schemas/kenshou.kafka-env.v1.schema.json
   test/fixtures/cluster-info.leader-lost.json
   test/fixtures/cluster-info.three-brokers.json
+  test/fixtures/group-describe.json
   test/fixtures/kafka-env.cluster.json
   test/fixtures/kafka-env.external.json
   test/fixtures/kafka-env.private.json
   test/fixtures/readback.records.txt
+  test/fixtures/txn-list.json
 
 common warnings
   ghc-options:
@@ -62,6 +64,7 @@ library
     Kenshou.Env.Kafka.Identifiers
     Kenshou.Env.Kafka.Naming
     Kenshou.Env.Kafka.Port
+    Kenshou.Env.Kafka.Probe
     Kenshou.Env.Kafka.Readback
     Kenshou.Env.Kafka.RedpandaContainer
     Kenshou.Env.Kafka.Spec
@@ -97,7 +100,9 @@ test-suite kenshou-kafka-broker-test
     directory >=1.3 && <1.4,
     filepath,
     hspec >=2.11 && <2.12,
+    kenshou-check,
     kenshou-kafka-broker,
+    network,
     text,
 
 source-repository head

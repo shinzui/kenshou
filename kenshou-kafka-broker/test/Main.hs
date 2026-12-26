@@ -1,7 +1,9 @@
 module Main (main) where
 
-import Control.Monad (unless)
-import Data.Aeson (Value (..), eitherDecodeFileStrict', object, (.=))
+import Control.Concurrent (forkIO, killThread, threadDelay)
+import Control.Exception (SomeException, bracket, finally, try)
+import Control.Monad (forever, unless, void)
+import Data.Aeson (Value (..), eitherDecodeFileStrict', object, toJSON, (.=))
 import Data.Aeson.KeyMap qualified as KeyMap
 import Data.ByteString qualified as ByteString
 import Data.Foldable (toList)
@@ -13,11 +15,15 @@ import Data.Set qualified as Set
 import Data.Text (Text)
 import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
+import Kenshou.Check.Fault.Network (ProxyMode (..), proxyPort, setProxyMode, withTcpProxy)
 import Kenshou.Env.Kafka
-import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, leadershipFromClusterInfo)
+import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, coordinatorFromGroupDescription, coordinatorFromTransactionList, leadershipFromClusterInfo)
 import Kenshou.Env.Kafka.ApacheKafkaProcess (NodeLayout (..), serverProperties)
+import Kenshou.Env.Kafka.Probe (apiVersionsRequest)
 import Kenshou.Env.Kafka.Readback (parseLogRecords)
 import Kenshou.Env.Kafka.Spec (defaultKafkaEnvSpec, validateKafkaEnvSpec)
+import Network.Socket (Family (AF_INET), PortNumber, SockAddr (SockAddrInet), Socket, SocketType (Stream), accept, bind, close, defaultProtocol, listen, socket, socketPort, tupleToHostAddress)
+import Network.Socket.ByteString qualified as Socket
 import System.Directory (doesFileExist)
 import Test.Hspec
 
@@ -110,6 +116,16 @@ main = hspec do
       fmap (\item -> (item.leader, item.leaderEpoch, item.offlineReplicas)) (leadershipFromClusterInfo (TopicName "probe") document)
         `shouldBe` [(Just 0, 1, [2]), (Nothing, 1, [2]), (Just 1, 0, [2])]
       brokerIdsFromClusterInfo document `shouldBe` [0, 1]
+    it "reads the broker that coordinates a group, and none where the answer names none" do
+      described <- eitherDecodeFileStrict' "test/fixtures/group-describe.json" >>= either fail pure
+      coordinatorFromGroupDescription described `shouldBe` Just 2
+      coordinatorFromGroupDescription (toJSON [object ["group_name" .= ("probe" :: Text), "coordinator_node" .= (-1 :: Int)]]) `shouldBe` Nothing
+      coordinatorFromGroupDescription (toJSON ([] :: [Value])) `shouldBe` Nothing
+    it "reads the broker that coordinates a transactional identifier, and none for one it does not list" do
+      listed <- eitherDecodeFileStrict' "test/fixtures/txn-list.json" >>= either fail pure
+      coordinatorFromTransactionList "probe-mover" listed `shouldBe` Just 0
+      coordinatorFromTransactionList "probe-other" listed `shouldBe` Just 1
+      coordinatorFromTransactionList "probe" listed `shouldBe` Nothing
     it "finds a broker by the identifier a leader lookup returned" do
       let env = (directEnv []) {nodes = [BrokerNode index (BrokerAddress "127.0.0.1:1") idle | index <- [0 .. 2]]}
           idle = BrokerControl (pure ()) (pure ()) (pure ()) (pure True) (pure "1:1")
@@ -166,6 +182,60 @@ main = hspec do
       groupLag (snapshot [offsets (Just 10) (Just 0) 0 "a", offsets Nothing (Just 10) 1 "a"]) `shouldBe` Nothing
       topicLag (TopicName "b") (snapshot [offsets Nothing Nothing 0 "a", offsets (Just 4) (Just 6) 0 "b"]) `shouldBe` Just 6
       topicLag (TopicName "c") (snapshot [offsets (Just 4) (Just 6) 0 "b"]) `shouldBe` Nothing
+
+  describe "listener probe" do
+    it "asks the question every Kafka client asks first" do
+      -- Size 23, then ApiVersions (key 18) version 0, the correlation
+      -- identifier, and the client's name with its length.
+      ByteString.unpack (apiVersionsRequest 0x01020304)
+        `shouldBe` ([0, 0, 0, 23, 0, 18, 0, 0, 1, 2, 3, 4, 0, 13] <> ByteString.unpack "kenshou-probe")
+    it "times one whole answer and counts its bytes" do
+      withListener (answering 300) \address _ ->
+        probeListener address 2000 >>= \case
+          Answered millis bytes -> do
+            bytes `shouldBe` 308
+            millis `shouldSatisfy` (< 2000)
+          other -> expectationFailure ("expected an answer, got " <> show other)
+    it "says silent when the listener keeps the connection and sends nothing" do
+      withListener (\connection -> void (Socket.recv connection 4096) >> threadDelay 5000000) \address _ ->
+        probeListener address 300 `shouldReturn` Silent
+    it "says hung up when the listener closes before a whole answer" do
+      withListener (\connection -> void (Socket.recv connection 4096) >> Socket.sendAll connection (ByteString.pack [0, 0, 1, 0, 9, 9])) \address _ ->
+        probeListener address 2000 `shouldReturn` HungUp
+    it "says garbled when the answer is to another question" do
+      withListener (\connection -> void (Socket.recv connection 4096) >> Socket.sendAll connection (ByteString.pack [0, 0, 0, 6, 9, 9, 9, 9, 0, 0])) \address _ ->
+        probeListener address 2000 `shouldReturn` Garbled
+    it "says refused when nothing listens at the address" do
+      port <- bracket (listening 0) close socketPort
+      probeListener (BrokerAddress ("127.0.0.1:" <> Text.pack (show port))) 2000 >>= \case
+        Refused _ -> pure ()
+        other -> expectationFailure ("expected a refusal, got " <> show other)
+    it "sees each fault of a proxy in front of the listener" do
+      withListener (answering 300) \_ port ->
+        withTcpProxy (pure ("127.0.0.1", port)) \proxy -> do
+          let through = probeListener (BrokerAddress ("127.0.0.1:" <> Text.pack (show (proxyPort proxy))))
+              answeredAfter = \case
+                Answered millis _ -> Just millis
+                _ -> Nothing
+          (answeredAfter <$> through 2000) >>= (`shouldSatisfy` maybe False (< 150))
+          setProxyMode proxy (Latency 150)
+          -- The question waits once on its way in, the answer once on its way out.
+          (answeredAfter <$> through 3000) >>= (`shouldSatisfy` maybe False (>= 300))
+          setProxyMode proxy Blackhole
+          through 300 `shouldReturn` Silent
+          setProxyMode proxy Stall
+          through 300 `shouldReturn` Silent
+          setProxyMode proxy RefuseNew
+          through 2000 `shouldReturn` HungUp
+          setProxyMode proxy Forward
+          (answeredAfter <$> through 2000) >>= (`shouldSatisfy` maybe False (< 150))
+    it "probes the first broker of a lane, and names a lane that is not there" do
+      withListener (answering 16) \address _ -> do
+        let env = KafkaEnv RedpandaContainer (BrokerLane [address] Nothing :| []) "kenshou-test" Nothing "test" "/nonexistent" [] []
+        probeLane env 0 2000 >>= \case
+          Right (Answered _ bytes) -> bytes `shouldBe` 24
+          other -> expectationFailure ("expected an answer, got " <> show (either (const "unavailable") show other))
+        (either Just (const Nothing) <$> probeLane env 1 2000) `shouldReturn` Just (LanesUnavailable 1 1)
 
   describe "Kafka resource names" do
     it "prefixes topics and groups with the run's prefix" do
@@ -245,3 +315,34 @@ isLeft _ = False
 isRight :: Either a b -> Bool
 isRight (Right _) = True
 isRight _ = False
+
+-- | A listener on a free local port that handles each connection with the
+-- given action and then closes it.
+withListener :: (Socket -> IO ()) -> (BrokerAddress -> PortNumber -> IO value) -> IO value
+withListener handle action = bracket (listening 5) close \server -> do
+  port <- socketPort server
+  acceptor <- forkIO . forever $ do
+    (connection, _) <- accept server
+    void . forkIO $ void (try @SomeException (handle connection)) `finally` close connection
+  action (BrokerAddress ("127.0.0.1:" <> Text.pack (show port))) port `finally` killThread acceptor
+
+-- | A socket bound to a free local port, listening when the backlog is not
+-- zero.
+listening :: Int -> IO Socket
+listening backlog = do
+  server <- socket AF_INET Stream defaultProtocol
+  bind server (SockAddrInet 0 (tupleToHostAddress (127, 0, 0, 1)))
+  unless (backlog == 0) (listen server backlog)
+  pure server
+
+-- | Read a request and answer with a response of this many bytes after the
+-- correlation identifier, which is the request's.
+answering :: Int -> Socket -> IO ()
+answering size connection = do
+  request <- Socket.recv connection 4096
+  let correlation = ByteString.take 4 (ByteString.drop 8 request)
+      total = size + 4
+      prefix = ByteString.pack [fromIntegral (total `div` 16777216), fromIntegral (total `div` 65536 `mod` 256), fromIntegral (total `div` 256 `mod` 256), fromIntegral (total `mod` 256)]
+  Socket.sendAll connection (prefix <> correlation <> ByteString.replicate size 0)
+  -- The probe closes first; wait for that, so the answer is not cut short.
+  void (Socket.recv connection 1)

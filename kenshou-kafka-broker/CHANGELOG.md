@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2.0 - 2026-12-26
+
+### New Features
+
+- `probeListener` and `probeLane` ask a broker listener the `ApiVersions` question of the Kafka protocol and say what came back: one whole answer and after how long, silence, a closed connection, a refused connection, or bytes that are no answer. A scenario that injects a fault on a lane can so see that the fault took effect without asking the client it verifies. The probe needs no Kafka client library.
+- `groupCoordinator` and `transactionCoordinator` name the broker that coordinates a consumer group, or the transactions of a transactional identifier, right now. A scenario can so take away the coordinator a client depends on, and not a broker that happens to lead a partition. `coordinatorFromGroupDescription` and `coordinatorFromTransactionList` are the pure parsers.
+
 ## 0.1.1.0 - 2026-12-25
 
 ### New Features

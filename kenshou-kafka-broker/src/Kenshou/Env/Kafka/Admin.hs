@@ -17,6 +17,10 @@ module Kenshou.Env.Kafka.Admin
     liveBrokerIds,
     leadershipFromClusterInfo,
     brokerIdsFromClusterInfo,
+    groupCoordinator,
+    transactionCoordinator,
+    coordinatorFromGroupDescription,
+    coordinatorFromTransactionList,
   )
 where
 
@@ -33,7 +37,7 @@ import Data.List (intercalate, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import Data.Map.Strict (Map)
 import Data.Map.Strict qualified as Map
-import Data.Maybe (mapMaybe)
+import Data.Maybe (listToMaybe, mapMaybe)
 import Data.Scientific (toBoundedInteger)
 import Data.Text (Text)
 import Data.Text qualified as Text
@@ -122,6 +126,43 @@ awaitGroup env group seconds predicate = do
           threadDelay 200000
           current <- describeGroup env group
           loop (remaining - 1) current
+
+-- | The broker that coordinates a consumer group right now, as the cluster
+-- answers it; 'Nothing' when the answer names none. A group nobody has
+-- joined has one too: the broker that would coordinate it. The question
+-- fails, as 'describeGroup' does, while the cluster cannot answer it.
+groupCoordinator :: KafkaEnv -> ConsumerGroupId -> IO (Maybe Int)
+groupCoordinator env (ConsumerGroupId name) = do
+  output <- runRpk env ["group", "describe", Text.unpack name, "--format", "json"]
+  case decodeStrict' (ByteString.pack output) of
+    Nothing -> ioError (userError "rpk group describe returned invalid JSON")
+    Just value -> pure (coordinatorFromGroupDescription value)
+
+-- | Read a group's coordinator out of @rpk group describe --format json@.
+coordinatorFromGroupDescription :: Value -> Maybe Int
+coordinatorFromGroupDescription value = brokerIdentifier "coordinator_node" case arrayMembers value of
+  item : _ -> item
+  [] -> value
+
+-- | The broker that coordinates the transactions of a transactional
+-- identifier right now; 'Nothing' while the cluster knows no producer with
+-- that identifier. The question fails while a broker cannot be asked.
+transactionCoordinator :: KafkaEnv -> Text -> IO (Maybe Int)
+transactionCoordinator env identifier = do
+  output <- runRpk env ["cluster", "txn", "list", "--format", "json"]
+  case decodeStrict' (ByteString.pack output) of
+    Nothing -> ioError (userError "rpk cluster txn list returned invalid JSON")
+    Just value -> pure (coordinatorFromTransactionList identifier value)
+
+-- | Read one identifier's coordinator out of @rpk cluster txn list --format json@.
+coordinatorFromTransactionList :: Text -> Value -> Maybe Int
+coordinatorFromTransactionList wanted value =
+  listToMaybe [found | item <- arrayMembers value, fieldText "transaction_id" item == Just wanted, Just found <- [brokerIdentifier "broker" item]]
+
+brokerIdentifier :: Text -> Value -> Maybe Int
+brokerIdentifier key item = case numberMaybe key item of
+  Just found | found >= 0 -> Just (fromIntegral found)
+  _ -> Nothing
 
 deleteRunTopics :: KafkaEnv -> IO Int
 deleteRunTopics env = do
