@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0.1 - 2026-12-26
+
+### Bug Fixes
+
+- `stopGracefully` no longer throws when the child has already exited. Writing the stop to a child that was gone failed with a broken pipe, which ended the scenario as errored. The child is now only collected, and its exit code is returned as `reapChild` returns it.
+
 ## 0.1.0.0 - 2026-10-28
 
 ### New Features

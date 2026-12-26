@@ -32,7 +32,7 @@ import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (Async, async, cancel, waitCatch)
 import Control.Concurrent.MVar
 import Control.Concurrent.STM
-import Control.Exception (SomeException, bracket, catch, evaluate)
+import Control.Exception (IOException, SomeException, bracket, catch, evaluate)
 import Control.Monad (forM_, unless, void)
 import Data.Aeson
 import Data.Aeson.Key qualified as Key
@@ -211,9 +211,13 @@ restartChild supervisor child = do
   recordWindowEdge supervisor replacement DisturbanceEnd Kill
   pure replacement
 
+-- | Tell a child to stop, give it this long, then terminate it, and kill it
+-- a second after that. A child that has already exited, or exits while it is
+-- told, is only collected: it has closed its end of the pipe, so nothing can
+-- be written to it, and its exit code is returned as 'reapChild' returns it.
 stopGracefully :: Supervisor -> Child -> Int -> IO ExitCode
 stopGracefully supervisor child graceMillis = do
-  sendCommand child (CtlStop graceMillis)
+  sendCommand child (CtlStop graceMillis) `catch` \(_ :: IOException) -> pure ()
   finished <- timeout (graceMillis * 1000) (waitExit child)
   result <- case finished of
     Just code -> pure code

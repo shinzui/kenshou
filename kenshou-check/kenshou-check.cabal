@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: kenshou-check
-version: 0.1.0.0
+version: 0.1.0.1
 synopsis: Correctness and fault-injection toolkit for Kenshou scenarios
 description: Bounded evidence ledgers, invariant verdicts, process supervision, fault injection, and model checking.
 license: BSD-3-Clause

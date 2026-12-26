@@ -1,5 +1,6 @@
 module Main (main) where
 
+import Control.Concurrent (threadDelay)
 import Control.Monad (forM_)
 import Data.Aeson (Object, Value (Number), decode, encode, object)
 import Data.Aeson.Key qualified as Key
@@ -30,6 +31,7 @@ import Kenshou.Core.Log (nullLogger)
 import Kenshou.Core.Phase (zeroPhases)
 import Kenshou.Core.RunSpec (RunSpec (..), minimalRunSpec)
 import System.Directory (listDirectory)
+import System.Exit (ExitCode (..))
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import System.Mem (performMajorGC)
@@ -127,6 +129,26 @@ main = hspec do
         (isNothing <$> deRefWeak weak) `shouldReturn` True
         windows <- crashWindows supervisor
         length windows `shouldBe` 1
+
+    it "collects a child that has already exited when it is told to stop" $ withSystemTempDirectory "kenshou-gone" \directory -> do
+      runId <- newRunId
+      state <- newRunState
+      let scenario = either (error . show) id (parseScenarioId "selftest/check/process/gone")
+          knobs = either (error . show) id (resolveKnobs [] [])
+          seed = either (error . show) id (mkSeed 0)
+          runContext = RunContext runId scenario knobs emptyDimensions seed zeroPhases (Environment Nothing mempty mempty) (minimalRunSpec scenario).environment Nothing directory nullLogger state (error "the cohort is not used")
+      withCheck runContext \environment -> withSupervisor environment \supervisor -> do
+        child <- spawn supervisor (ProcessSpec (ProcId "gone" 0 0) "kenshou-check-fixture-worker" ["exit", "3"] [] Nothing)
+        -- Wait until the child is gone, so that the stop is written to a
+        -- pipe nobody reads.
+        let gone attempts = do
+              code <- childExitCode child
+              case code of
+                Nothing | attempts > (0 :: Int) -> threadDelay 20000 >> gone (attempts - 1)
+                _ -> pure code
+        gone 250 `shouldReturn` Just (ExitFailure 3)
+        stopGracefully supervisor child 1000 `shouldReturn` ExitFailure 3
+        crashWindows supervisor `shouldReturn` []
 
   describe "linearizability" do
     it "accepts and rejects register histories" do
