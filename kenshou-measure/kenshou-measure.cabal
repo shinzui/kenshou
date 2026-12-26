@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: kenshou-measure
-version: 0.1.0.0
+version: 0.1.1.0
 synopsis: Measurement and comparison toolkit for Kenshou scenarios
 description: Load generation, latency recording, sampling, summaries, health gates, and paired comparisons.
 license: BSD-3-Clause
@@ -120,6 +120,7 @@ test-suite kenshou-measure-test
     Kenshou.Measure.RecorderSpec
     Kenshou.Measure.SamplerSpec
     Kenshou.Measure.SamplesSpec
+    Kenshou.Measure.SummarySpec
 
   build-depends:
     aeson,

@@ -112,8 +112,11 @@ summarize healthConfig runDir = do
         Right operations -> do
           let operationMap = Map.fromList [(name, value) | (name, value, _, _) <- operations]
               operationMetrics = Map.unions [values | (_, _, values, _) <- operations]
+              -- ".units-throughput" does not end in ".throughput": the dot
+              -- before it belongs to the name.
               totalOps = sum [metric.value | (name, metric) <- Map.toList operationMetrics, ".throughput" `Text.isSuffixOf` name] * window.steadySeconds
-          runtimeMetrics <- summarizeSeries runDir window totalOps
+              totalUnits = sum [metric.value | (name, metric) <- Map.toList operationMetrics, ".units-throughput" `Text.isSuffixOf` name] * window.steadySeconds
+          runtimeMetrics <- summarizeSeries runDir window totalOps totalUnits
           reasons <- gradeReasonsFromRun runDir (all (\(_, _, _, full) -> full) operations)
           health <- evaluateHealth healthConfig runDir
           let healthReasons = ["health:" <> item.gate | item <- health, item.severity /= Info]
@@ -203,31 +206,37 @@ readWindow path = do
     (start : _, end : _) | end > start -> Right (SummaryWindow start end (fromIntegral (end - start) / 1e9))
     _ -> Left (SummaryError "load.csv has no complete steady window")
 
-summarizeSeries :: FilePath -> SummaryWindow -> Double -> IO (Map Text Metric)
-summarizeSeries runDir window totalOps = do
-  rts <- numericRows (runDir </> "series" </> "rts.csv") "phase" "steady"
-  proc <- numericRows (runDir </> "series" </> "proc.csv") "phase" "steady"
-  wal <- numericRows (runDir </> "series" </> "pg-wal.csv") "phase" "steady"
-  checkpointer <- numericRows (runDir </> "series" </> "pg-checkpointer.csv") "phase" "steady"
+summarizeSeries :: FilePath -> SummaryWindow -> Double -> Double -> IO (Map Text Metric)
+summarizeSeries runDir window totalOps totalUnits = do
+  (rts, rtsClosed) <- steadyRows (runDir </> "series" </> "rts.csv")
+  (proc, procClosed) <- steadyRows (runDir </> "series" </> "proc.csv")
+  (_, walClosed) <- steadyRows (runDir </> "series" </> "pg-wal.csv")
+  (_, checkpointerClosed) <- steadyRows (runDir </> "series" </> "pg-checkpointer.csv")
   let delta column rows = (-) <$> (Map.lookup column =<< lastMay rows) <*> (Map.lookup column =<< headMay rows)
       maximumOf column rows = maximumMaybe (mapMaybe (Map.lookup column) rows)
       meanOf column rows = case mapMaybe (Map.lookup column) rows of [] -> Nothing; values -> Just (arithmeticMean values)
       elapsed = fromIntegral (window.steadyEndMonoNs - window.steadyStartMonoNs)
       capabilities = max 1 (maybe 1 id (Map.lookup "capabilities" =<< lastMay rts))
       metrics =
-        [ metric "rts.alloc-rate" "bytes/s" ((/ window.steadySeconds) <$> delta "allocated_bytes" rts),
-          metric "rts.alloc-bytes-per-op" "bytes/op" ((/ max 1 totalOps) <$> delta "allocated_bytes" rts),
-          metric "rts.gc-productivity" "ratio" ((\gc total -> 1 - gc / max 1 total) <$> delta "gc_elapsed_ns" rts <*> delta "elapsed_ns" rts),
+        [ metric "rts.alloc-rate" "bytes/s" ((/ window.steadySeconds) <$> delta "allocated_bytes" rtsClosed),
+          metric "rts.alloc-bytes-per-op" "bytes/op" ((/ max 1 totalOps) <$> delta "allocated_bytes" rtsClosed),
+          metric "rts.alloc-bytes-per-unit" "bytes/unit" (perUnit =<< delta "allocated_bytes" rtsClosed),
+          metric "rts.gc-productivity" "ratio" ((\gc total -> 1 - gc / max 1 total) <$> delta "gc_elapsed_ns" rtsClosed <*> delta "elapsed_ns" rtsClosed),
           metric "rts.max-live-bytes" "bytes" (maximumOf "max_live_bytes" rts),
           metric "rts.live-bytes-major-mean" "bytes" (meanOf "live_bytes_major_mean" rts),
-          metric "proc.cpu-utilisation" "ratio" ((/ (max 1 elapsed * capabilities)) <$> delta "cpu_total_ns" proc),
+          metric "proc.cpu-utilisation" "ratio" ((/ (max 1 elapsed * capabilities)) <$> delta "cpu_total_ns" procClosed),
+          metric "proc.cpu-ns-per-op" "ns/op" ((/ max 1 totalOps) <$> delta "cpu_total_ns" procClosed),
+          metric "proc.cpu-ns-per-unit" "ns/unit" (perUnit =<< delta "cpu_total_ns" procClosed),
           metric "proc.rss-max" "bytes" (maximumOf "rss_bytes" proc),
-          metric "pg.wal-bytes-per-op" "bytes/op" ((/ max 1 totalOps) <$> delta "wal_bytes" wal),
-          metric "pg.checkpoints-in-window" "count" ((+) <$> delta "num_timed" checkpointer <*> delta "num_requested" checkpointer)
+          metric "pg.wal-bytes-per-op" "bytes/op" ((/ max 1 totalOps) <$> delta "wal_bytes" walClosed),
+          metric "pg.checkpoints-in-window" "count" ((+) <$> delta "num_timed" checkpointerClosed <*> delta "num_requested" checkpointerClosed)
         ]
   pure (Map.fromList (catMaybes metrics))
   where
     metric name unit value = (name,) . (`Metric` unit) <$> value
+    -- An operation may complete several units of work, records of a batch for
+    -- example. A run whose operations report no units has no cost per unit.
+    perUnit total = if totalUnits > 0 then Just (total / totalUnits) else Nothing
 
 gradeReasonsFromRun :: FilePath -> Bool -> IO [Text]
 gradeReasonsFromRun runDir rawFull = do
@@ -245,19 +254,32 @@ readCsv path = do
   exists <- doesFileExist path
   if not exists then pure [] else fmap (Text.splitOn ",") . drop 1 . Text.lines <$> Text.readFile path
 
-numericRows :: FilePath -> Text -> Text -> IO [Map Text Double]
-numericRows path filterColumn filterValue = do
+-- | The rows of a series sampled in the steady window, and the same with the
+-- sample that closes the window after them.
+--
+-- The samplers take a sample at every phase boundary and name it after the
+-- phase that begins. The one taken as the steady window ends so carries the
+-- next phase's name, and the last row named steady is the last periodic
+-- sample before it. A counter's growth over the window is the difference
+-- between the closing sample and the first; read from the steady rows alone
+-- it would miss up to one sampling interval, while the operations it is
+-- divided by are counted over the whole window. A gauge is read from the
+-- steady rows alone.
+steadyRows :: FilePath -> IO ([Map Text Double], [Map Text Double])
+steadyRows path = do
   exists <- doesFileExist path
   if not exists
-    then pure []
+    then pure ([], [])
     else do
       linesValue <- Text.lines <$> Text.readFile path
-      case linesValue of
-        [] -> pure []
-        header : rows -> do
+      pure case linesValue of
+        [] -> ([], [])
+        header : rows ->
           let columns = Text.splitOn "," header
-              decoded = fmap (Map.fromList . zip columns . fmap readDouble . Text.splitOn ",") rows
-          pure [Map.mapMaybe id row | (raw, row) <- zip rows decoded, field columns filterColumn raw == Just filterValue]
+              numbers raw = Map.mapMaybe id (Map.fromList (zip columns (fmap readDouble (Text.splitOn "," raw))))
+              steady raw = field columns "phase" raw == Just "steady"
+              (inside, after) = span steady (dropWhile (not . steady) rows)
+           in (fmap numbers inside, fmap numbers (inside <> take 1 after))
 
 field :: [Text] -> Text -> Text -> Maybe Text
 field columns wanted row = do

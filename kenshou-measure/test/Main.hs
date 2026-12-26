@@ -9,6 +9,7 @@ import Kenshou.Measure.PerfSpec qualified
 import Kenshou.Measure.RecorderSpec qualified
 import Kenshou.Measure.SamplerSpec qualified
 import Kenshou.Measure.SamplesSpec qualified
+import Kenshou.Measure.SummarySpec qualified
 import Test.Hspec (hspec)
 
 main :: IO ()
@@ -20,5 +21,6 @@ main = hspec do
   Kenshou.Measure.LoadSpec.spec
   Kenshou.Measure.MethodologySpec.spec
   Kenshou.Measure.SamplesSpec.spec
+  Kenshou.Measure.SummarySpec.spec
   Kenshou.Measure.RecorderSpec.spec
   Kenshou.Measure.SamplerSpec.spec
