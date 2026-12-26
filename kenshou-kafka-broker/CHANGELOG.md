@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3.0 - 2026-12-26
+
+### New Features
+
+- `topicExtents` gives the log start offset and the high watermark of every partition of a topic, as the brokers tell them. A scenario can so count the records a topic holds without reading them, which a benchmark that stores millions of records needs to check its record set. `extentsFromTopicDescription` is the pure parser.
+
 ## 0.1.2.0 - 2026-12-26
 
 ### New Features

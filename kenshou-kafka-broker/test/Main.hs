@@ -17,7 +17,7 @@ import Data.Text qualified as Text
 import Data.Text.IO qualified as Text.IO
 import Kenshou.Check.Fault.Network (ProxyMode (..), proxyPort, setProxyMode, withTcpProxy)
 import Kenshou.Env.Kafka
-import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, coordinatorFromGroupDescription, coordinatorFromTransactionList, leadershipFromClusterInfo)
+import Kenshou.Env.Kafka.Admin (brokerIdsFromClusterInfo, coordinatorFromGroupDescription, coordinatorFromTransactionList, extentsFromTopicDescription, leadershipFromClusterInfo)
 import Kenshou.Env.Kafka.ApacheKafkaProcess (NodeLayout (..), serverProperties)
 import Kenshou.Env.Kafka.Probe (apiVersionsRequest)
 import Kenshou.Env.Kafka.Readback (parseLogRecords)
@@ -116,6 +116,17 @@ main = hspec do
       fmap (\item -> (item.leader, item.leaderEpoch, item.offlineReplicas)) (leadershipFromClusterInfo (TopicName "probe") document)
         `shouldBe` [(Just 0, 1, [2]), (Nothing, 1, [2]), (Just 1, 0, [2])]
       brokerIdsFromClusterInfo document `shouldBe` [0, 1]
+    it "reads where each partition's log begins and ends, in partition order" do
+      described <- eitherDecodeFileStrict' "test/fixtures/topic-describe.partitions.json" >>= either fail pure
+      extentsFromTopicDescription described
+        `shouldBe` [ PartitionExtent (PartitionId 0) 0 1102,
+                     PartitionExtent (PartitionId 1) 0 1102,
+                     PartitionExtent (PartitionId 2) 40 1104
+                   ]
+    it "leaves out a partition whose offsets the answer does not have" do
+      let answer = toJSON [object ["partitions" .= [object ["partition" .= (1 :: Int), "leader" .= (0 :: Int)], object ["partition" .= (0 :: Int), "log_start_offset" .= (0 :: Int), "high_watermark" .= (7 :: Int)]]]]
+      extentsFromTopicDescription answer `shouldBe` [PartitionExtent (PartitionId 0) 0 7]
+      extentsFromTopicDescription (toJSON ([] :: [Int])) `shouldBe` []
     it "reads the broker that coordinates a group, and none where the answer names none" do
       described <- eitherDecodeFileStrict' "test/fixtures/group-describe.json" >>= either fail pure
       coordinatorFromGroupDescription described `shouldBe` Just 2

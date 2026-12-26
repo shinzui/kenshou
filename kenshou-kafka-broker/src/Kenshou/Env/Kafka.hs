@@ -35,6 +35,8 @@ module Kenshou.Env.Kafka
     liveBrokerIds,
     groupCoordinator,
     transactionCoordinator,
+    PartitionExtent (..),
+    topicExtents,
     LogRecord (..),
     ReadIsolation (..),
     readTopic,

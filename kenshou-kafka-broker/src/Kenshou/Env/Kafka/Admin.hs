@@ -21,6 +21,9 @@ module Kenshou.Env.Kafka.Admin
     transactionCoordinator,
     coordinatorFromGroupDescription,
     coordinatorFromTransactionList,
+    PartitionExtent (..),
+    topicExtents,
+    extentsFromTopicDescription,
   )
 where
 
@@ -225,6 +228,43 @@ awaitLeader env topic wanted seconds accepted = loop (seconds * 5) Nothing
         _ -> threadDelay 200000 >> loop (remaining - 1) current
     tryIO :: IO a -> IO (Either IOException a)
     tryIO = try
+
+-- | Where one partition's log begins and ends, as its leader tells it. The
+-- high watermark is the offset the next record would get, so a partition
+-- that was never trimmed holds as many records as its high watermark says.
+data PartitionExtent = PartitionExtent
+  { partition :: PartitionId,
+    logStart :: Int64,
+    highWatermark :: Int64
+  }
+  deriving stock (Eq, Show)
+
+-- | The extent of every partition of a topic, in partition order. A scenario
+-- can so count what a topic holds without reading it. The answer needs the
+-- leader of every partition, so the call fails while one is away; and it
+-- counts the control records that end transactions, as offsets do.
+topicExtents :: KafkaEnv -> TopicName -> IO [PartitionExtent]
+topicExtents env (TopicName topic) = do
+  output <- runRpk env ["topic", "describe", Text.unpack topic, "--print-partitions", "--format", "json"]
+  case decodeStrict' (ByteString.pack output) of
+    Nothing -> ioError (userError "rpk topic describe returned invalid JSON")
+    Just document -> case extentsFromTopicDescription document of
+      [] -> ioError (userError ("rpk topic describe " <> Text.unpack topic <> " named no partition with offsets"))
+      extents -> pure extents
+
+-- | Read the partitions out of @rpk topic describe --print-partitions --format
+-- json@. A partition whose offsets the answer leaves out is left out.
+extentsFromTopicDescription :: Value -> [PartitionExtent]
+extentsFromTopicDescription document =
+  sortOn
+    (.partition)
+    [ PartitionExtent (PartitionId (fromIntegral number)) start end
+    | described <- arrayMembers document,
+      item <- members "partitions" described,
+      Just number <- [numberMaybe "partition" item],
+      Just start <- [numberMaybe "log_start_offset" item],
+      Just end <- [numberMaybe "high_watermark" item]
+    ]
 
 -- | The identifiers of the brokers registered with the cluster right now.
 liveBrokerIds :: KafkaEnv -> IO [Int]
