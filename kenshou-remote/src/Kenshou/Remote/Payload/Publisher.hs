@@ -186,11 +186,23 @@ validateCohortIdentity descriptor descriptorSha identity
   where
     mismatches = checkCohort descriptor identity
 
+-- | The flake attribute of a project's own cohort. A project names its cohorts
+-- as it likes: @released@ and @head@, or a baseline built from another
+-- library. Two kinds of name are refused because another payload would have
+-- the same attribute: one that begins @perf-@, which is how a prepared
+-- performance input is named, and one that ends in a variant's name.
 flakeAttribute :: Text -> Text -> Either Text Text
 flakeAttribute cohort variant
-  | cohort `notElem` ["released", "head"] = Left "--cohort must be released or head"
+  | not wellFormed = Left "--cohort must be a cohort name of lower-case letters, digits and hyphens that begins with a letter or digit"
+  | "perf-" `Text.isPrefixOf` cohort = Left "--cohort must not begin with perf-, which names a prepared performance input"
+  | any (`Text.isSuffixOf` cohort) ["-info-table", "-profiled"] = Left "--cohort must not end in the name of a variant"
   | variant `notElem` ["default", "info-table", "profiled"] = Left "--variant must be default, info-table or profiled"
   | otherwise = Right ("packages.x86_64-linux.kenshou-" <> cohort <> if variant == "default" then "" else "-" <> variant)
+  where
+    wellFormed = case Text.uncons cohort of
+      Just (first, rest) -> alphanumeric first && Text.all (\character -> alphanumeric character || character == '-') rest
+      Nothing -> False
+    alphanumeric character = character `elem` ['a' .. 'z'] || character `elem` ['0' .. '9']
 
 readDescriptor :: FilePath -> IO (Either PublishError (CohortDescriptor, Text))
 readDescriptor path = do

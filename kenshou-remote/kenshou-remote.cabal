@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name: kenshou-remote
-version: 0.1.0.0
+version: 0.1.1.0
 synopsis: Leased verification cell client and storage protocol
 description: Leases verification cells, publishes immutable run payloads, submits and recovers cell runs, and stores evidence objects in files or Google Cloud Storage.
 license: BSD-3-Clause

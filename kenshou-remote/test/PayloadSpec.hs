@@ -16,7 +16,7 @@ import Kenshou.Remote.Payload.Publish (BundlePublishError (..), publishBundle)
 import Kenshou.Remote.Payload.Publisher (PreparedPublishOptions (..), PublishError (..), PublishOptions (..), PublisherDeps (..), publishPayloadWith, publishPreparedPayloadWith)
 import Kenshou.Remote.Store (Bucket (..), ObjectName (..), ObjectStore (..), Precondition (..))
 import Kenshou.Remote.Store.File (newFileStore)
-import System.Directory (Permissions (..), doesFileExist, getPermissions, listDirectory, setPermissions)
+import System.Directory (Permissions (..), createDirectoryIfMissing, doesFileExist, getPermissions, listDirectory, setPermissions)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Test.Hspec
@@ -56,6 +56,37 @@ spec = describe "content-addressed payload publication" do
     fmap fst stored `shouldBe` Just bundleBytes
     saved <- eitherDecode <$> LazyByteString.readFile output
     saved `shouldBe` Right descriptor
+
+  it "publishes a cohort a project named itself, and refuses a name another payload could have" $ withSystemTempDirectory "kenshou-named-publisher" \root -> do
+    bytes <- ByteString.readFile "../fixtures/consumer-baseline/cohort/released.json"
+    original <- either (ioError . userError) pure (eitherDecodeStrict' bytes :: Either String CohortDescriptor)
+    let descriptorPath = root </> "cohort" </> "other-baseline.json"
+        storePath = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-kenshou"
+        work = workObjectFor "application/octet-stream" bundleBytes
+    createDirectoryIfMissing True (root </> "cohort")
+    encodeFile descriptorPath original {descriptorName = CohortName "other-baseline"}
+    descriptorBytes <- ByteString.readFile descriptorPath
+    identity <- releasedIdentity
+    store <- newFileStore (root </> "store")
+    evaluated <- newIORef ([] :: [String])
+    let resolved = identity {identityCohort = CohortName "other-baseline", identityDescriptorSha256 = Text.drop 7 (sha256Hex descriptorBytes)}
+        options name = PublishOptions root name "default" (Bucket "control") (root </> "payload.json") False
+        deps =
+          PublisherDeps
+            (\_ -> pure (Right (Harness (Text.replicate 40 "a") False)))
+            (\reference -> modifyIORef' evaluated (reference :) >> pure (Right resolved))
+            (\_ -> pure (Right storePath))
+            (\_ destination -> LazyByteString.writeFile destination bundleBytes >> pure (Right (BundleInfo destination work.sha256 work.bytes (ClosureInfo storePath "sha256-root" [storePath]))))
+        refused name = do
+          result <- publishPayloadWith deps store (options name)
+          result `shouldSatisfy` \case Left (PublishInvalidSelection _) -> True; _ -> False
+    mapM_ refused ["", "Other", "-baseline", "other_baseline", "perf-0123456789abcdef-aa", "other-profiled", "other-info-table"]
+    readIORef evaluated `shouldReturn` []
+    accepted <- publishPayloadWith deps store (options "other-baseline")
+    accepted `shouldSatisfy` \case
+      Right payload -> payload.cohort == "other-baseline" && payload.flakeAttr == "packages.x86_64-linux.kenshou-other-baseline"
+      _ -> False
+    readIORef evaluated `shouldReturn` [root <> "#packages.x86_64-linux.kenshou-other-baseline.cohortIdentity"]
 
   it "publishes generated performance inputs while verifying a separate clean harness" $ withSystemTempDirectory "kenshou-prepared-publisher" \root -> do
     bytes <- ByteString.readFile "../fixtures/consumer-baseline/cohort/released.json"

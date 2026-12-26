@@ -12,6 +12,13 @@ kenshou cell payload publish --cohort released --out payloads/released.json
 kenshou cell payload show payloads/released.json
 ```
 
+`--cohort` takes the name of any cohort the project describes in
+`cohort/NAME.json` and builds as the flake attribute
+`packages.x86_64-linux.kenshou-NAME`: `released` and `head`, or a baseline
+built from another library. A name is lower-case letters, digits and hyphens.
+It may not begin with `perf-`, which names a prepared performance input, or
+end in `-info-table` or `-profiled`, which name variants.
+
 `payload show` validates the descriptor and checks that the bundle object
 exists with the recorded byte size before printing the descriptor as JSON.
 

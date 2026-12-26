@@ -147,7 +147,7 @@ publishPayloadParser :: Parser CellAction
 publishPayloadParser =
   PublishPayload
     <$> ( PayloadPublishCli
-            <$> strOption (long "cohort" <> metavar "released|head" <> help "Pinned runtime cohort")
+            <$> strOption (long "cohort" <> metavar "NAME" <> help "Pinned runtime cohort, described by cohort/NAME.json")
             <*> strOption (long "variant" <> metavar "default|info-table|profiled" <> value "default" <> showDefault <> help "Executable build variant")
             <*> optional (strOption (long "control-bucket" <> metavar "BUCKET" <> help "Payload control bucket"))
             <*> strOption (long "out" <> metavar "FILE" <> help "Payload descriptor JSON output")

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0.1 - 2026-12-26
+
+### Other Changes
+
+- `kenshou cell payload publish --cohort` documents that it takes the name of any cohort the project describes; `kenshou help cells` says which names are refused. The behavior is in `kenshou-remote` 0.1.1.0.
+
 ## 0.2.0.0 - 2026-12-25
 
 ### Breaking Changes

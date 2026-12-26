@@ -21,7 +21,7 @@
     },
     "cohort": {
       "type": "string",
-      "pattern": "^(released|head|perf-[a-z0-9][a-z0-9-]*)$"
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
     },
     "variant": {
       "enum": [
@@ -32,7 +32,7 @@
     },
     "flakeAttr": {
       "type": "string",
-      "pattern": "^packages\\.x86_64-linux\\.kenshou-(released|head|perf-[a-z0-9][a-z0-9-]*)(-info-table|-profiled)?$"
+      "pattern": "^packages\\.x86_64-linux\\.kenshou-[a-z0-9][a-z0-9-]*$"
     },
     "harness": {
       "type": "object",
