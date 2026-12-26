@@ -49,7 +49,8 @@ data LogRecord = LogRecord
   deriving stock (Eq, Show)
 
 -- | Which records a read returns. 'ReadCommitted' leaves out the records of
--- aborted transactions and stops before the first open one.
+-- aborted transactions. Use it once every transaction in the topic has
+-- ended: while one is open the read does not finish, and fails at its bound.
 data ReadIsolation = ReadUncommitted | ReadCommitted
   deriving stock (Eq, Show)
 
@@ -60,8 +61,9 @@ readTopic = readTopicWithin 60
 
 -- | 'readTopic' with its own bound in seconds. The read fails when @rpk@
 -- fails, prints a line that is not a record, or has not finished in time. A
--- 'ReadCommitted' read does not finish while a transaction is open below the
--- end of the log.
+-- 'ReadCommitted' read does not finish while a transaction is open in the
+-- topic: @rpk@ reads up to the end of the log, and the broker hands out
+-- nothing past the open transaction's first record.
 readTopicWithin :: Int -> KafkaEnv -> TopicName -> ReadIsolation -> IO [LogRecord]
 readTopicWithin seconds env (TopicName topic) isolation = do
   let brokers = intercalate "," [Text.unpack address | BrokerAddress address <- adminAddresses env]

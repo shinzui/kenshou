@@ -4,7 +4,7 @@
 
 ### New Features
 
-- `readTopic` reads a whole topic back with `rpk`, on the administration addresses, and returns each record's partition, offset, key, value and headers. A suite that verifies a Kafka client can so check what its producer wrote without trusting the same client's consumer. `ReadCommitted` leaves out the records of aborted transactions. `readTopicWithin` takes its own bound in seconds, and `parseLogRecords` is the pure parser.
+- `readTopic` reads a whole topic back with `rpk`, on the administration addresses, and returns each record's partition, offset, key, value and headers. A suite that verifies a Kafka client can so check what its producer wrote without trusting the same client's consumer. `ReadCommitted` leaves out the records of aborted transactions, and fails at its bound while a transaction is still open. `readTopicWithin` takes its own bound in seconds, and `parseLogRecords` is the pure parser.
 
 ## 0.1.0.0 - 2026-12-25
 

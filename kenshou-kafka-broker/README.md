@@ -35,9 +35,10 @@ together, so a client dependency here would exclude one of them.
 - **Readback.** `readTopic env topic ReadUncommitted` returns every record of
   a topic, read with `rpk` and not with a Kafka client library: partition,
   offset, key, value and headers in order. `ReadCommitted` leaves out aborted
-  transactions. An absent key or value reads as an empty one, because `rpk`
-  prints nothing for either; a check that must tell them apart needs the
-  client under test.
+  transactions; it fails at its bound while a transaction is still open, so
+  read after the last one has ended. An absent key or value reads as an empty
+  one, because `rpk` prints nothing for either; a check that must tell them
+  apart needs the client under test.
 - **Names.** `topicName env "orders"` and `groupName env "readers"` add the
   run's prefix, so repeated and concurrent runs never share a topic or group.
 
