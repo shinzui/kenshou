@@ -1,5 +1,8 @@
 # Bundle Update Log
 
+## 2026-12-27
+* **Create**: Filed IR-7, variants, seeds and parallel runs for a suite document, and IR-8, recording and attesting many runs in one call, originating from mori://shinzui/rdkafka-hs-kenshou.
+
 ## 2026-12-25
 
 * **Update**: IR-6 is completed: kenshou-core 0.3.0.0 gives a scenario the cohort identity of its run as context.cohort.
