@@ -199,20 +199,62 @@ sdist:
 sdist-check:
     for p in {{release_packages}}; do (cd "$p" && cabal check) || exit 1; done
 
-# Uploads every package as a Hackage candidate; candidates can be replaced.
+# A release uploads exactly these, in this order.
+# Prints "package version" for each released package whose cabal version Hackage does not have yet.
+[group('release')]
+release-pending:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for p in {{release_packages}}; do
+      v=$(awk '$1 == "version:" { print $2; exit }' "$p/$p.cabal")
+      code=$(curl -s -o /dev/null -w '%{http_code}' "https://hackage.haskell.org/package/$p-$v")
+      case $code in
+        200) ;;
+        404) echo "$p $v" ;;
+        *) echo "release-pending: Hackage answered $code for $p-$v" >&2; exit 1 ;;
+      esac
+    done
+
+# Uploads every pending package as a Hackage candidate; candidates can be replaced.
 [group('release')]
 upload-candidate: sdist-check sdist
-    for p in {{release_packages}}; do cabal upload "dist-newstyle/sdist/$p-0.1.0.0.tar.gz" || exit 1; done
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pending=$(just release-pending)
+    while read -r p v <&3; do if [ -n "$p" ]; then cabal upload "dist-newstyle/sdist/$p-$v.tar.gz"; fi; done 3<<< "$pending"
 
-# Publishes every package and its documentation to Hackage. Permanent.
+# Stops at the first failure and never uploads a package after one that failed.
+# Publishes every pending package and its documentation to Hackage, in publish order. Permanent.
 [group('release')]
 publish: sdist-check sdist
-    @echo "This will permanently publish to Hackage. Press Ctrl+C to cancel."
-    @read -r _
-    for p in {{release_packages}}; do cabal upload --publish "dist-newstyle/sdist/$p-0.1.0.0.tar.gz" || exit 1; (cd "$p" && cabal haddock --haddock-for-hackage --haddock-hyperlink-source --haddock-quickjump && cabal upload --publish --documentation "$(cabal haddock --haddock-for-hackage 2>&1 | tail -1)") || exit 1; done
-    @echo "Once the release tag is pushed, publish its notes, then record it in Mori:"
-    @echo "  gh release create vX.Y.Z.W --verify-tag --title 'Kenshou X.Y.Z.W' --notes-file docs/releases/vX.Y.Z.W.md"
-    @echo "  just record-release vX.Y.Z.W"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pending=$(just release-pending)
+    if [ -z "$pending" ]; then echo "publish: every released package is already on Hackage"; exit 0; fi
+    printf 'Will permanently publish to Hackage:\n%s\n' "$pending"
+    # An agent that has the operator's confirmation sets KENSHOU_PUBLISH_CONFIRMED=yes, having no terminal to answer.
+    if [ "${KENSHOU_PUBLISH_CONFIRMED:-}" != yes ]; then echo "Press Enter to continue or Ctrl+C to cancel."; read -r _ </dev/tty; fi
+    while read -r p v <&3; do
+      cabal upload --publish "dist-newstyle/sdist/$p-$v.tar.gz"
+      just publish-docs "$p"
+      echo "Published https://hackage.haskell.org/package/$p-$v"
+    done 3<<< "$pending"
+    echo "Once the release tag is pushed, publish its notes, then record it in Mori:"
+    echo "  gh release create vX.Y.Z.W --verify-tag --title 'Kenshou X.Y.Z.W' --notes-file docs/releases/vX.Y.Z.W.md"
+    echo "  just record-release vX.Y.Z.W"
+
+# Safe to repeat, for instance after a documentation upload failed.
+# Builds and publishes one package's Hackage documentation at its cabal version.
+[group('release')]
+publish-docs package:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    p={{package}}
+    v=$(awk '$1 == "version:" { print $2; exit }' "$p/$p.cabal")
+    cabal haddock "$p" --haddock-for-hackage --haddock-hyperlink-source --haddock-quickjump
+    docs="dist-newstyle/$p-$v-docs.tar.gz"
+    test -f "$docs" || { echo "publish-docs: $docs was not built" >&2; exit 1; }
+    cabal upload --publish --documentation "$docs"
 
 # The release is already out if this fails; fix the cause and run it again,
 # which is safe. Mori keeps recorded notes permanently, so they must hold no
