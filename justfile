@@ -210,3 +210,14 @@ publish: sdist-check sdist
     @echo "This will permanently publish to Hackage. Press Ctrl+C to cancel."
     @read -r _
     for p in {{release_packages}}; do cabal upload --publish "dist-newstyle/sdist/$p-0.1.0.0.tar.gz" || exit 1; (cd "$p" && cabal haddock --haddock-for-hackage --haddock-hyperlink-source --haddock-quickjump && cabal upload --publish --documentation "$(cabal haddock --haddock-for-hackage 2>&1 | tail -1)") || exit 1; done
+    @echo "Once the release tag is pushed, publish its notes, then record it in Mori:"
+    @echo "  gh release create vX.Y.Z.W --verify-tag --title 'Kenshou X.Y.Z.W' --notes-file docs/releases/vX.Y.Z.W.md"
+    @echo "  just record-release vX.Y.Z.W"
+
+# The release is already out if this fails; fix the cause and run it again,
+# which is safe. Mori keeps recorded notes permanently, so they must hold no
+# secret. See scripts/record-release.sh --plan and --show TAG.
+# Last step of a release: records the pushed tag, its GitHub notes and commit in Mori.
+[group('release')]
+record-release tag:
+    ./scripts/record-release.sh {{tag}}
